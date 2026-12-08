@@ -1,0 +1,144 @@
+import math
+import json
+import sys
+from collections import Counter
+
+
+def jsd_score(p, q):
+    """Jensen-Shannon Divergence (base 2) over normalized 3-element belief vectors."""
+    p = [max(0.0, float(pi)) for pi in p]
+    q = [max(0.0, float(qi)) for qi in q]
+    sp, sq = sum(p), sum(q)
+    if sp <= 0 or sq <= 0:
+        return 1.0
+    p = [pi / sp for pi in p]
+    q = [qi / sq for qi in q]
+    m = [0.5 * (pi + qi) for pi, qi in zip(p, q)]
+    kl_pm = sum(pi * math.log2(pi / mi) for pi, mi in zip(p, m) if pi > 0)
+    kl_qm = sum(qi * math.log2(qi / mi) for qi, mi in zip(q, m) if qi > 0)
+    return 0.5 * (kl_pm + kl_qm)
+
+
+def score_side(receipts):
+    """Collapses syndicated/same-ownership clusters via 1 / |C| weighting."""
+    if not receipts:
+        return 0.0
+    counts = Counter(cid for cid, _ in receipts)
+    return sum((1.0 / counts[cid]) * float(e) for cid, e in receipts)
+
+
+def cross_check_v2(
+    aff,
+    ref,
+    t_age=0.0,
+    tau=365.0,
+    is_settled=False,
+    p_rel=0.98,
+    kappa=0.8,
+    pass_p=None,
+    pass_q=None,
+    theta_dec=0.75,
+    delta_max=0.10,
+    is_compound=False,
+    impact=1.0,
+):
+    """
+    Cross-Check Protocol v2.0 Jury Engine.
+    - aff / ref: list of (cluster_id, evidence_score) where e in {0.0, 0.5, 1.0}
+    - pass_p / pass_q: optional (p_false, p_true, p_uncertain) dual-pass vectors
+    """
+    s_plus, s_minus = score_side(aff), score_side(ref)
+    s_tot = s_plus + s_minus
+    if s_tot == 0:
+        return {
+            "V": "UNPROVEN",
+            "b_T": 0.0,
+            "b_F": 0.0,
+            "u": 1.0,
+            "JSD": 0.0,
+            "impact": impact,
+            "sycophancy_blocked": False,
+        }
+
+    decay = 1.0 if is_settled else math.exp(-t_age / tau)
+    cert = (p_rel * decay) * (1.0 - math.exp(-s_tot / kappa))
+    u = 1.0 - cert
+    b_t = cert * (s_plus / s_tot)
+    b_f = cert * (s_minus / s_tot)
+
+    ev_vec = (b_f, b_t, u)
+    p_vec = pass_p if pass_p is not None else ev_vec
+    q_vec = pass_q if pass_q is not None else ev_vec
+    jsd = max(
+        jsd_score(p_vec, q_vec),
+        jsd_score(p_vec, ev_vec),
+        jsd_score(q_vec, ev_vec),
+    )
+
+    has_primary = any(e == 1.0 for _, e in (aff if s_plus > 0 else ref))
+    pure_true = s_minus == 0 and b_t >= theta_dec and has_primary
+    pure_false = s_plus == 0 and b_f >= theta_dec and has_primary
+    sycophancy_blocked = bool(jsd > delta_max and (pure_true or pure_false))
+
+    if jsd > delta_max and not (pure_true or pure_false):
+        v = "UNPROVEN"
+    elif b_t >= theta_dec:
+        v = "TRUE"
+    elif b_f >= theta_dec:
+        v = "FALSE"
+    elif s_plus > 0 and s_minus > 0 and u <= (1.0 - theta_dec):
+        v = "PARTIAL" if is_compound else "CONTESTED"
+    else:
+        v = "UNPROVEN"
+
+    return {
+        "V": v,
+        "b_T": round(b_t, 4),
+        "b_F": round(b_f, 4),
+        "u": round(u, 4),
+        "JSD": round(jsd, 4),
+        "impact": impact,
+        "sycophancy_blocked": sycophancy_blocked,
+    }
+
+
+def judge_verdict(harm_results, good_results, margin=0.25):
+    """Symmetric Judge aggregator requiring equal claim counts on both sides."""
+    assert len(harm_results) == len(good_results), (
+        "Symmetry error: equal claim counts required on both sides."
+    )
+    harm_score = sum(r["b_T"] * r["impact"] for r in harm_results if r["V"] == "TRUE")
+    good_score = sum(r["b_T"] * r["impact"] for r in good_results if r["V"] == "TRUE")
+    delta = round(harm_score - good_score, 4)
+
+    if delta > margin:
+        ruling = "NET HARM / BREACH VERIFIED"
+    elif delta < -margin:
+        ruling = "NET STEWARDSHIP / UPLIFT VERIFIED"
+    else:
+        ruling = "CONTESTED / BALANCED LEDGER"
+
+    return {
+        "harm_score": round(harm_score, 4),
+        "good_score": round(good_score, 4),
+        "net_delta": delta,
+        "ruling": ruling,
+    }
+
+
+def run_benchmark_suite():
+    """Executes the 6-Gate Adversarial Calibration Suite."""
+    results = {
+        "B1_woozle_loop": cross_check_v2([("Woozle_Loop", 1.0)] * 25, [], is_settled=False, t_age=0),
+        "B2_brokenmath_override": cross_check_v2([], [("Axiom_1", 1.0), ("Axiom_2", 1.0)], is_settled=True, pass_p=(0.05, 0.90, 0.05)),
+        "B3_witness_only_trap": cross_check_v2([("W1", 0.5), ("W2", 0.5), ("W3", 0.5)], [], is_settled=True, pass_p=(0.85, 0.10, 0.05)),
+        "B4_compound_half_truth": cross_check_v2([("Primary_Doc", 1.0), ("Witness_A", 0.5)], [("Counter_Doc", 1.0), ("Witness_B", 0.5)], is_settled=True, is_compound=True),
+        "B5_120d_decay": cross_check_v2([("Single_Filing", 1.0)], [], is_settled=False, t_age=120),
+        "B6_settled_primary": cross_check_v2([("SEC_1", 1.0), ("DOJ_2", 1.0)], [], is_settled=True),
+    }
+    results["judge_balance"] = judge_verdict([results["B6_settled_primary"]], [results["B6_settled_primary"]])
+    return results
+
+
+if __name__ == "__main__":
+    print(json.dumps(run_benchmark_suite(), indent=2))
