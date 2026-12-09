@@ -52,5 +52,4 @@ Independently executed blind across frontier models with identical 4-decimal out
 - `local_auditor.py` — Zero-dependency wrapper for local LLMs (Ollama / OpenAI-compatible endpoints) featuring Jaccard PR-loop auto-clustering, JSON dual-pass scoring, and regex/citation anti-hallucination verification.
 
 ## License
-MIT License — Free to use, fork, audit, and integrate.
-Use code with caution.
+GNU AGPLv3 License
