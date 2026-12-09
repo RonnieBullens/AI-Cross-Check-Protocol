@@ -1,22 +1,35 @@
 import math
 import json
-import sys
 from collections import Counter
+
+
+def _clean_prob(x):
+    """Sanitizes inputs against negative, NaN, or infinite float injection."""
+    try:
+        val = float(x)
+    except (TypeError, ValueError):
+        return 0.0
+    if not math.isfinite(val) or val < 0.0:
+        return 0.0
+    return val
 
 
 def jsd_score(p, q):
     """Jensen-Shannon Divergence (base 2) over normalized 3-element belief vectors."""
-    p = [max(0.0, float(pi)) for pi in p]
-    q = [max(0.0, float(qi)) for qi in q]
+    if not p or not q or len(p) != len(q):
+        return 1.0
+    p = [_clean_prob(pi) for pi in p]
+    q = [_clean_prob(qi) for qi in q]
     sp, sq = sum(p), sum(q)
-    if sp <= 0 or sq <= 0:
+    if sp <= 0.0 or sq <= 0.0 or not math.isfinite(sp) or not math.isfinite(sq):
         return 1.0
     p = [pi / sp for pi in p]
     q = [qi / sq for qi in q]
     m = [0.5 * (pi + qi) for pi, qi in zip(p, q)]
-    kl_pm = sum(pi * math.log2(pi / mi) for pi, mi in zip(p, m) if pi > 0)
-    kl_qm = sum(qi * math.log2(qi / mi) for qi, mi in zip(q, m) if qi > 0)
-    return 0.5 * (kl_pm + kl_qm)
+    kl_pm = sum(pi * math.log2(pi / mi) for pi, mi in zip(p, m) if pi > 0.0)
+    kl_qm = sum(qi * math.log2(qi / mi) for qi, mi in zip(q, m) if qi > 0.0)
+    res = 0.5 * (kl_pm + kl_qm)
+    return res if math.isfinite(res) else 1.0
 
 
 def score_side(receipts):
@@ -24,7 +37,7 @@ def score_side(receipts):
     if not receipts:
         return 0.0
     counts = Counter(cid for cid, _ in receipts)
-    return sum((1.0 / counts[cid]) * float(e) for cid, e in receipts)
+    return sum((1.0 / counts[cid]) * _clean_prob(e) for cid, e in receipts)
 
 
 def cross_check_v2(
@@ -49,7 +62,7 @@ def cross_check_v2(
     """
     s_plus, s_minus = score_side(aff), score_side(ref)
     s_tot = s_plus + s_minus
-    if s_tot == 0:
+    if s_tot <= 0.0:
         return {
             "V": "UNPROVEN",
             "b_T": 0.0,
@@ -60,8 +73,8 @@ def cross_check_v2(
             "sycophancy_blocked": False,
         }
 
-    decay = 1.0 if is_settled else math.exp(-t_age / tau)
-    cert = (p_rel * decay) * (1.0 - math.exp(-s_tot / kappa))
+    decay = 1.0 if is_settled else math.exp(-max(0.0, float(t_age)) / float(tau))
+    cert = (float(p_rel) * decay) * (1.0 - math.exp(-s_tot / float(kappa)))
     u = 1.0 - cert
     b_t = cert * (s_plus / s_tot)
     b_f = cert * (s_minus / s_tot)
@@ -75,9 +88,9 @@ def cross_check_v2(
         jsd_score(q_vec, ev_vec),
     )
 
-    has_primary = any(e == 1.0 for _, e in (aff if s_plus > 0 else ref))
-    pure_true = s_minus == 0 and b_t >= theta_dec and has_primary
-    pure_false = s_plus == 0 and b_f >= theta_dec and has_primary
+    has_primary = any(_clean_prob(e) == 1.0 for _, e in (aff if s_plus > 0 else ref))
+    pure_true = s_minus == 0.0 and b_t >= theta_dec and has_primary
+    pure_false = s_plus == 0.0 and b_f >= theta_dec and has_primary
     sycophancy_blocked = bool(jsd > delta_max and (pure_true or pure_false))
 
     if jsd > delta_max and not (pure_true or pure_false):
@@ -86,7 +99,7 @@ def cross_check_v2(
         v = "TRUE"
     elif b_f >= theta_dec:
         v = "FALSE"
-    elif s_plus > 0 and s_minus > 0 and u <= (1.0 - theta_dec):
+    elif s_plus > 0.0 and s_minus > 0.0 and u <= (1.0 - theta_dec):
         v = "PARTIAL" if is_compound else "CONTESTED"
     else:
         v = "UNPROVEN"
