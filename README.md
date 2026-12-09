@@ -28,6 +28,32 @@ Mathematical Specification
 
 ---
 
+## Installation
+
+Install directly from [RonnieBullens/AI-Cross-Check-Protocol](https://github.com/RonnieBullens/AI-Cross-Check-Protocol) via `pip` (zero external dependencies):
+```bash
+pip install git+https://github.com/RonnieBullens/AI-Cross-Check-Protocol.git
+
+```
+
+Import the modules in any Python script:
+```python
+from cross_check import cross_check_v2, judge_verdict
+from local_auditor import audit_claim_local
+from living_cell import LivingFactCell
+
+```
+
+Import the modules in any Python script:
+```python
+from cross_check import cross_check_v2, judge_verdict
+from local_auditor import audit_claim_local
+from living_cell import LivingFactCell
+```
+
+---
+
+
 Quick Start
 
 1. Run the 6-Gate Adversarial Benchmark Suite (Zero Dependencies)
