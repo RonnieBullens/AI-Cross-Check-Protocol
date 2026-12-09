@@ -15,6 +15,7 @@ class LivingFactCell:
     Persistent SQLite Verification Graph with SHA-256 Lineage Deduplication.
     - Stores bonded historical/legal molecules that pass V == 'TRUE' (e = 1.0).
     - Guarantees zero circular double-counting via set-union deduplication on source_hash.
+    - Supports polarity ('aff' or 'ref') so stored anchors apply cleanly to inverted claims.
     """
 
     def __init__(self, db_path="living_facts.db"):
@@ -52,8 +53,7 @@ class LivingFactCell:
                 "source_hash": compute_source_hash(r["text"]),
             })
 
-        # Deduplicate input receipts by SHA-256 hash before scoring
-        unique_receipts = {r["source_hash"]: r for r in enriched}.values()
+        unique_receipts = list({r["source_hash"]: r for r in enriched}.values())
         aff = [(r["cluster_id"], r["e"]) for r in unique_receipts]
 
         verdict = cross_check_v2(aff, [], is_settled=is_settled, impact=impact)
@@ -64,16 +64,25 @@ class LivingFactCell:
                     INSERT INTO molecules (topic, claim, verdict, b_T, receipts_json)
                     VALUES (?, ?, ?, ?, ?)
                     """,
-                    (topic.lower(), claim, verdict["V"], verdict["b_T"], json.dumps(list(unique_receipts))),
+                    (topic.lower(), claim, verdict["V"], verdict["b_T"], json.dumps(unique_receipts)),
                 )
         return verdict
 
-    def immune_check(self, topic, new_aff_receipts=None, new_ref_receipts=None, is_settled=False, impact=1.0):
+    def immune_check(
+        self,
+        topic,
+        new_aff_receipts=None,
+        new_ref_receipts=None,
+        stored_polarity="aff",
+        is_settled=False,
+        impact=1.0,
+    ):
         """
-        Cross-checks a new claim against the entire accumulated web of bonded molecules
-        for that topic, using SHA-256 union deduplication so no primary source is ever
-        counted twice.
+        Cross-checks a new claim against the accumulated web of bonded molecules.
+        - stored_polarity: 'aff' when stored molecules support the new claim,
+          or 'ref' when the new claim inverts/contradicts the stored anchor.
         """
+        assert stored_polarity in ("aff", "ref"), "stored_polarity must be 'aff' or 'ref'"
         new_aff_receipts = new_aff_receipts or []
         new_ref_receipts = new_ref_receipts or []
 
@@ -83,21 +92,18 @@ class LivingFactCell:
         )
         stored_rows = cur.fetchall()
 
-        # Union of unique primary receipts on each side keyed by SHA-256 source_hash
         aff_map = {}
         ref_map = {}
 
-        # Load historical/constitutional receipts from bonded molecules as structural anchors
         for (r_json,) in stored_rows:
             for r in json.loads(r_json):
-                aff_map[r["source_hash"]] = (r["cluster_id"], float(r["e"]))
+                target = aff_map if stored_polarity == "aff" else ref_map
+                target[r["source_hash"]] = (r["cluster_id"], float(r["e"]))
 
-        # Merge incoming affirmative receipts (overwrites identical SHA-256 hashes cleanly)
         for r in new_aff_receipts:
             h = compute_source_hash(r["text"])
             aff_map[h] = (r["cluster_id"], float(r["e"]))
 
-        # Merge incoming refutation receipts (removes any duplicate from aff_map if re-cited)
         for r in new_ref_receipts:
             h = compute_source_hash(r["text"])
             ref_map[h] = (r["cluster_id"], float(r["e"]))
@@ -115,7 +121,7 @@ class LivingFactCell:
 
 
 def run_self_test():
-    """Verifies persistence + zero circular double-counting in memory."""
+    """Verifies persistence, zero circular double-counting, and inverted-query polarity."""
     cell = LivingFactCell(":memory:")
 
     doc_1 = {"cluster_id": "US_Constitution", "e": 1.0, "text": "Congress shall make no law abridging the freedom of speech."}
@@ -125,14 +131,16 @@ def run_self_test():
     v1 = cell.bond_molecule("first_amendment", "Private expressive files are protected at home.", [doc_1, doc_2])
     assert v1["V"] == "TRUE" and v1["b_T"] == 0.8996
 
-    # Step 2: Re-query using the exact same Doc 1 + 1 genuinely new receipt (Doc 3)
+    # Step 2: Re-query supporting claim using duplicate Doc 1 + 1 genuinely new receipt (Doc 3)
     doc_3 = {"cluster_id": "9th_Cir_Bernstein", "e": 1.0, "text": "Computer source code is protected speech under the First Amendment."}
-    v2 = cell.immune_check("first_amendment", new_aff_receipts=[doc_1, doc_3], is_settled=True)
+    v2 = cell.immune_check("first_amendment", new_aff_receipts=[doc_1, doc_3], stored_polarity="aff", is_settled=True)
+    assert v2["unique_aff_sources"] == 3 and v2["b_T"] == 0.9570
 
-    # Must count 3 unique sources (Doc 1, Doc 2, Doc 3)—NOT 4 (Doc 1 must not double-count)
-    assert v2["unique_aff_sources"] == 3, f"Circularity bug: expected 3, got {v2['unique_aff_sources']}"
-    assert v2["b_T"] == 0.9570
-    return {"step_1_bonded": v1, "step_2_deduped_growth": v2}
+    # Step 3: Query an inverted claim ("Congress can ban private speech at home") with stored_polarity='ref'
+    v3 = cell.immune_check("first_amendment", stored_polarity="ref", is_settled=True)
+    assert v3["V"] == "FALSE" and v3["b_F"] == 0.8996
+
+    return {"step_1_bonded": v1, "step_2_deduped_growth": v2, "step_3_inverted_refute": v3}
 
 
 if __name__ == "__main__":
