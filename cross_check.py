@@ -36,8 +36,9 @@ def score_side(receipts):
     """Collapses syndicated/same-ownership clusters via 1 / |C| weighting."""
     if not receipts:
         return 0.0
-    counts = Counter(cid for cid, _ in receipts)
-    return sum((1.0 / counts[cid]) * _clean_prob(e) for cid, e in receipts)
+    cleaned = [(cid, _clean_prob(e)) for cid, e in receipts]
+    counts = Counter(cid for cid, _ in cleaned)
+    return sum((1.0 / counts[cid]) * e for cid, e in cleaned)
 
 
 def cross_check_v2(
@@ -73,8 +74,11 @@ def cross_check_v2(
             "sycophancy_blocked": False,
         }
 
-    decay = 1.0 if is_settled else math.exp(-max(0.0, float(t_age)) / float(tau))
-    cert = (float(p_rel) * decay) * (1.0 - math.exp(-s_tot / float(kappa)))
+    safe_tau = max(1e-9, float(tau))
+    safe_kappa = max(1e-9, float(kappa))
+    safe_prel = min(1.0, max(0.0, float(p_rel)))
+    decay = 1.0 if is_settled else math.exp(-max(0.0, float(t_age)) / safe_tau)
+    cert = (safe_prel * decay) * (1.0 - math.exp(-s_tot / safe_kappa))
     u = 1.0 - cert
     b_t = cert * (s_plus / s_tot)
     b_f = cert * (s_minus / s_tot)
@@ -88,9 +92,13 @@ def cross_check_v2(
         jsd_score(q_vec, ev_vec),
     )
 
-    has_primary = any(_clean_prob(e) == 1.0 for _, e in (aff if s_plus > 0 else ref))
-    pure_true = s_minus == 0.0 and b_t >= theta_dec and has_primary
-    pure_false = s_plus == 0.0 and b_f >= theta_dec and has_primary
+    has_primary_aff = any(_clean_prob(e) == 1.0 for _, e in aff)
+    has_primary_ref = any(_clean_prob(e) == 1.0 for _, e in ref)
+
+    # Primary-receipt override: unverified rumors on the opposite side cannot disable
+    # an e == 1.0 primary-document override when no primary counter-receipt exists.
+    pure_true = has_primary_aff and not has_primary_ref and b_t >= theta_dec
+    pure_false = has_primary_ref and not has_primary_aff and b_f >= theta_dec
     sycophancy_blocked = bool(jsd > delta_max and (pure_true or pure_false))
 
     if jsd > delta_max and not (pure_true or pure_false):
