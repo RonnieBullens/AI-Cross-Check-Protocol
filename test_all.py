@@ -33,23 +33,31 @@ def run_14_gate_suite():
     b7_clustered = local_auditor.auto_cluster_sources(spun_sources)
     assert len({item[0] for item in b7_clustered}) == 1
 
-    # Gate B8: Multi-Hop Grounded Defeat & Reinstatement (Doc C defeats Doc B -> reinstates Doc A)
+    # Gate B8: Multi-Hop Grounded Defeat & Reinstatement (Doc C defeats Doc B -> reinstates Doc A1)
     cell = LivingFactCell(":memory:")
-    doc_a = "Article I vests war declaration authority exclusively in Congress."
+    doc_a1 = "Article I vests war declaration authority exclusively in Congress."
+    doc_a2 = "The War Powers Resolution of 1973 enforces congressional authorization."
     doc_b = "Executive memo claims unilateral authority without Congress."
     doc_c = "2026 War Powers Enforcement Act voids the executive memo and restores Article I."
-    hash_a, hash_b = compute_source_hash(doc_a), compute_source_hash(doc_b)
+    hash_a1, hash_b = compute_source_hash(doc_a1), compute_source_hash(doc_b)
 
-    cell.bond_molecule("war_powers", "Article I authority.", [{"cluster_id": "US_Const", "e": 1.0, "text": doc_a}])
+    cell.bond_molecule(
+        "war_powers",
+        "Article I authority.",
+        [
+            {"cluster_id": "US_Const", "e": 1.0, "text": doc_a1},
+            {"cluster_id": "WPR_1973", "e": 1.0, "text": doc_a2},
+        ],
+    )
     b8_res = cell.immune_check(
         "war_powers",
-        new_ref_receipts=[{"cluster_id": "Exec_Memo", "e": 1.0, "text": doc_b, "defeats": [hash_a]}],
+        new_ref_receipts=[{"cluster_id": "Exec_Memo", "e": 1.0, "text": doc_b, "defeats": [hash_a1]}],
         new_aff_receipts=[{"cluster_id": "Statute_2026", "e": 1.0, "text": doc_c, "defeats": [hash_b]}],
         stored_polarity="aff",
         is_settled=True,
     )
     assert b8_res["defeated_sources_pruned"] == 1
-    assert b8_res["unique_aff_sources"] == 2
+    assert b8_res["unique_aff_sources"] == 3
     assert b8_res["unique_ref_sources"] == 0
     assert b8_res["V"] == "TRUE"
 
