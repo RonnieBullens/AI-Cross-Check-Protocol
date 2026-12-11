@@ -1,6 +1,8 @@
 import argparse
+from collections import Counter
 import html.parser
 import json
+import math
 import pathlib
 import re
 import urllib.request
@@ -26,8 +28,59 @@ def _clean_text(raw_text, is_html=False):
     return " ".join(raw_text.split())
 
 
+def _tokenize(text):
+    return [w for w in re.findall(r"\w+", text.lower()) if len(w) > 2]
+
+
+def extract_top_bm25_windows(query, full_text, window_words=180, stride=90, top_k=2):
+    """
+    Pure-Python Okapi BM25 sliding-window passage retriever.
+    Scans arbitrarily large documents in milliseconds and returns the top_k most
+    relevant passages matching the user's question without losing verbatim substrings.
+    """
+    words = full_text.split()
+    if len(words) <= window_words:
+        return [full_text] if full_text.strip() else []
+
+    windows = []
+    for start in range(0, len(words), stride):
+        chunk = " ".join(words[start : start + window_words])
+        if chunk.strip():
+            windows.append(chunk)
+        if start + window_words >= len(words):
+            break
+
+    q_tokens = _tokenize(query)
+    if not q_tokens or not windows:
+        return windows[:top_k]
+
+    tokenized_docs = [_tokenize(w) for w in windows]
+    N = len(tokenized_docs)
+    avgdl = sum(len(d) for d in tokenized_docs) / max(1, N)
+    df = Counter(tok for doc in tokenized_docs for tok in set(doc))
+
+    k1, b = 1.5, 0.75
+    scored = []
+    for idx, doc_tokens in enumerate(tokenized_docs):
+        tf = Counter(doc_tokens)
+        dl = len(doc_tokens)
+        score = 0.0
+        for qt in q_tokens:
+            if qt not in tf:
+                continue
+            idf = math.log(1.0 + (N - df[qt] + 0.5) / (df[qt] + 0.5))
+            num = tf[qt] * (k1 + 1.0)
+            den = tf[qt] + k1 * (1.0 - b + b * (dl / max(1.0, avgdl)))
+            score += idf * (num / den)
+        scored.append((score, idx, windows[idx]))
+
+    scored.sort(key=lambda x: (-x[0], x[1]))
+    top = [w for s, _, w in scored[:top_k] if s > 0.0]
+    return top if top else windows[:1]
+
+
 def _infer_provenance(source_label):
-    """Deterministically caps max credibility 'e' from path/URL provenance (AI cannot override)."""
+    """Deterministically caps max credibility 'e' from path/URL provenance."""
     low = source_label.lower()
     if any(k in low for k in ("/primary/", "\\primary\\", ".gov", "congress", "uscourts", "sec.gov", "doj.gov", "statute", "docket")):
         return 1.0, "Primary_Official"
@@ -36,17 +89,21 @@ def _infer_provenance(source_label):
     return 0.0, "Unverified_Commentary"
 
 
-def ingest_raw_inputs(docs_dir=None, urls=None, max_chars=2500):
-    """Loads raw local files and/or URLs into normalized text chunks with provenance caps."""
-    raw_items = []
+def ingest_raw_inputs(question, docs_dir=None, urls=None, top_k_per_doc=2):
+    """Loads local files and/or URLs and extracts top BM25 passages for each source."""
+    passages = []
     if docs_dir:
         root = pathlib.Path(docs_dir)
         for path in sorted(root.rglob("*")):
             if path.is_file() and path.suffix.lower() in (".txt", ".md", ".json", ".csv", ".html", ".htm"):
-                text = _clean_text(path.read_text(encoding="utf-8", errors="ignore"), is_html=path.suffix.lower() in (".html", ".htm"))
+                text = _clean_text(
+                    path.read_text(encoding="utf-8", errors="ignore"),
+                    is_html=path.suffix.lower() in (".html", ".htm"),
+                )
                 if text:
                     max_e, org = _infer_provenance(str(path))
-                    raw_items.append({"label": str(path), "text": text[:max_chars], "max_e": max_e, "parent_org": org})
+                    for w in extract_top_bm25_windows(question, text, top_k=top_k_per_doc):
+                        passages.append({"label": str(path), "text": w, "max_e": max_e, "parent_org": org})
 
     for url in (urls or []):
         req = urllib.request.Request(url, headers={"User-Agent": "AI-Cross-Check-Protocol/2.0"})
@@ -55,15 +112,16 @@ def ingest_raw_inputs(docs_dir=None, urls=None, max_chars=2500):
         text = _clean_text(html_body, is_html=True)
         if text:
             max_e, org = _infer_provenance(url)
-            raw_items.append({"label": url, "text": text[:max_chars], "max_e": max_e, "parent_org": org})
+            for w in extract_top_bm25_windows(question, text, top_k=top_k_per_doc):
+                passages.append({"label": url, "text": w, "max_e": max_e, "parent_org": org})
 
-    return raw_items
+    return passages
 
 
 def ai_extract_receipts(question, raw_items, model="llama3.1"):
     """
-    Lets the local LLM do the reading & stance classification, but enforces a strict
-    substring check so the AI cannot fabricate quotes or inflate credibility weights.
+    Lets the local LLM read retrieved passages, tag 'aff'/'ref' stance, and pull verbatim quotes,
+    enforcing a strict substring lock so the AI cannot fabricate evidence.
     """
     structured_sources = []
     for idx, item in enumerate(raw_items, start=1):
@@ -90,7 +148,7 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
         if stance not in ("aff", "ref") or len(quote) < 15:
             continue
 
-        # Substring Lock: discard if the LLM altered or hallucinated the quote
+        # Substring Lock: reject if LLM altered or hallucinated the quote
         if quote.lower() not in item["text"].lower():
             continue
 
@@ -105,9 +163,9 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
 
 
 def ask_protocol(question, docs_dir=None, urls=None, topic="general", db_path="living_facts.db", model="llama3.1"):
-    """End-to-end autonomous pipeline: Ingest -> AI Extract -> Math Gate -> Plain-English Answer."""
+    """End-to-end autonomous pipeline: BM25 Retrieve -> AI Extract -> Math Gate -> Plain-English Answer."""
     cell = LivingFactCell(db_path)
-    raw_items = ingest_raw_inputs(docs_dir=docs_dir, urls=urls)
+    raw_items = ingest_raw_inputs(question, docs_dir=docs_dir, urls=urls)
     sources = ai_extract_receipts(question, raw_items, model=model)
 
     verdict = local_auditor.audit_claim_local(
@@ -119,12 +177,11 @@ def ask_protocol(question, docs_dir=None, urls=None, topic="general", db_path="l
         auto_bond=True,
     )
 
-    # Translate deterministic verdict into plain English for the end user
     v_label = verdict["V"]
     if v_label == "TRUE":
-        headline = f"Yes — the verified primary records confirm this ({verdict['b_T']*100:.1f}% belief confidence)."
+        headline = f"Yes — verified primary records confirm this ({verdict['b_T']*100:.1f}% belief confidence)."
     elif v_label == "FALSE":
-        headline = f"No — the verified primary records refute this ({verdict['b_F']*100:.1f}% refutation confidence)."
+        headline = f"No — verified primary records refute this ({verdict['b_F']*100:.1f}% refutation confidence)."
     elif v_label in ("PARTIAL", "CONTESTED"):
         headline = f"It's mixed — credible records exist on both sides (True: {verdict['b_T']*100:.1f}%, False: {verdict['b_F']*100:.1f}%)."
     else:
