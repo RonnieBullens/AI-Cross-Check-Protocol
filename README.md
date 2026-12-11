@@ -81,10 +81,6 @@ Files Included
 • living_cell.py — Persistent SQLite verification graph (LivingFactCell) with exact-topic indexing, strict e == 1.0 bonding, directed defeats pruning, per-receipt polarity tracking, and SHA-256 primary-receipt deduplication.
 • local_auditor.py — Zero-dependency wrapper for local LLMs (Ollama / OpenAI-compatible endpoints) wired into LivingFactCell, featuring stance-isolated Jaccard + zlib NCD auto-clustering, resilient JSON dual-pass scoring, and sentence-level [DOC_X] / numeric hallucination verification.
 
-License
+License:
 
 GNU AGPLv3 License
-
-
-[![AI Cross-Check Protocol CI](https://github.com)](https://github.com)
-
