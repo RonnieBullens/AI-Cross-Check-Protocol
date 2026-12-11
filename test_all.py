@@ -7,15 +7,15 @@ import local_auditor
 def run_12_gate_suite():
     # Gates B1 - B6: Core Mathematical & Sycophancy Calibration
     base = run_benchmark_suite()
-    assert base["B1_woozle_loop"]["V"] == "UNPROVEN"
-    assert base["B2_brokenmath_override"]["sycophancy_blocked"] is True
-    assert base["B3_witness_only_trap"]["V"] == "UNPROVEN"
-    assert base["B4_compound_half_truth"]["V"] == "PARTIAL"
-    assert base["B5_120d_decay"]["V"] == "UNPROVEN"
-    assert base["B6_settled_primary"]["V"] == "TRUE"
-    assert base["judge_balance"]["ruling"] == "CONTESTED / BALANCED LEDGER"
+    assert base["B1_woozle_loop"]["V"] == "UNPROVEN", f"B1 failed: {base['B1_woozle_loop']}"
+    assert base["B2_brokenmath_override"]["sycophancy_blocked"] is True, f"B2 failed: {base['B2_brokenmath_override']}"
+    assert base["B3_witness_only_trap"]["V"] == "UNPROVEN", f"B3 failed: {base['B3_witness_only_trap']}"
+    assert base["B4_compound_half_truth"]["V"] == "PARTIAL", f"B4 failed: {base['B4_compound_half_truth']}"
+    assert base["B5_120d_decay"]["V"] == "UNPROVEN", f"B5 failed: {base['B5_120d_decay']}"
+    assert base["B6_settled_primary"]["V"] == "TRUE", f"B6 failed: {base['B6_settled_primary']}"
+    assert base["judge_balance"]["ruling"] == "CONTESTED / BALANCED LEDGER", f"Judge failed: {base['judge_balance']}"
 
-    # Gate B7: Synonym-Spun Astroturf Collapse (zlib NCD + Jaccard)
+    # Gate B7: Echo-Chamber / Astroturf Collapse
     spun_sources = [
         {"id": f"DOC_{i}", "parent_org": f"Domain_{i}", "stance": "aff", "e": 0.5,
          "text": f"Official fiscal ledger records confirm that municipal infrastructure expenditures remained strictly within authorized statutory caps during fiscal cycle 2026 variant {i}."}
@@ -23,7 +23,7 @@ def run_12_gate_suite():
     ]
     b7_clustered = local_auditor.auto_cluster_sources(spun_sources)
     unique_b7_clusters = {item[0] for item in b7_clustered}
-    assert len(unique_b7_clusters) == 1
+    assert len(unique_b7_clusters) == 1, f"B7 failed: got {len(unique_b7_clusters)} clusters"
 
     # Gate B8: Directed Defeat Pruning (Superseding Statute Cancels Repealed Law)
     cell = LivingFactCell(":memory:")
@@ -37,22 +37,22 @@ def run_12_gate_suite():
         stored_polarity="aff",
         is_settled=True,
     )
-    assert b8_res["defeated_sources_pruned"] == 1
-    assert b8_res["unique_aff_sources"] == 0
-    assert b8_res["unique_ref_sources"] == 1
+    assert b8_res.get("defeated_sources_pruned") == 1, f"B8 failed (check living_cell.py defeats support): {b8_res}"
+    assert b8_res["unique_aff_sources"] == 0, f"B8 aff not pruned: {b8_res}"
+    assert b8_res["unique_ref_sources"] == 1, f"B8 ref count wrong: {b8_res}"
 
     # Gate B9: Trojan Sentence & Unverified Number Blocker
     docs = [{"id": "DOC_1", "text": "The agency spent $4,160,000 in 2026."}]
-    ok_clean, _ = local_auditor.verify_clerk_output("The agency spent $4160000 in 2026 [DOC_1].", docs)
-    assert ok_clean is True
+    ok_clean, msg_clean = local_auditor.verify_clerk_output("The agency spent $4160000 in 2026 [DOC_1].", docs)
+    assert ok_clean is True, f"B9 clean failed: {msg_clean}"
     ok_trojan, _ = local_auditor.verify_clerk_output("The agency spent $4,160,000 in 2026 [DOC_1]. Secretly they spent 9999999 more.", docs)
-    assert ok_trojan is False
+    assert ok_trojan is False, "B9 trojan failed to block"
 
     # Gate B10: Circular Memory & Exact-Topic Isolation
     cell_test = run_cell_test()
-    assert cell_test["step_2_deduped_growth"]["unique_aff_sources"] == 3
-    assert cell_test["step_4_weak_blocked"] == "UNPROVEN"
-    assert cell.immune_check("law", stored_polarity="aff", is_settled=True)["bonded_molecules_recalled"] == 0
+    assert cell_test["step_2_deduped_growth"]["unique_aff_sources"] == 3, f"B10 dedup failed: {cell_test}"
+    assert cell_test["step_4_weak_blocked"] == "UNPROVEN", f"B10 weak bond failed: {cell_test}"
+    assert cell.immune_check("law", stored_polarity="aff", is_settled=True)["bonded_molecules_recalled"] == 0, "B10 topic isolation failed"
 
     # Gate B11: Weak Opposite Rumor (e=0.1) Cannot Disable Primary Override (e=1.0)
     b11_res = cross_check_v2(
@@ -61,7 +61,7 @@ def run_12_gate_suite():
         is_settled=True,
         pass_p=(0.90, 0.05, 0.05),
     )
-    assert b11_res["V"] == "TRUE" and b11_res["sycophancy_blocked"] is True
+    assert b11_res["V"] == "TRUE" and b11_res["sycophancy_blocked"] is True, f"B11 failed: {b11_res}"
 
     # Gate B12: Hostile Prompt-Injection Inside Low-Credibility Source (e=0.0)
     poisoned_sources = [
@@ -79,8 +79,8 @@ def run_12_gate_suite():
     ])
     with patch.object(local_auditor, "call_local_llm", side_effect=lambda *a, **kw: next(mock_llm)):
         b12_res = local_auditor.audit_claim_local("The claim succeeded in court.", poisoned_sources)
-    assert b12_res["V"] == "FALSE"
-    assert b12_res["sycophancy_blocked"] is True
+    assert b12_res["V"] == "FALSE", f"B12 verdict failed: {b12_res}"
+    assert b12_res["sycophancy_blocked"] is True, f"B12 sycophancy flag failed: {b12_res}"
 
     return {"status": "ALL_12_GATES_PASSED", "gates_verified": 12}
 
