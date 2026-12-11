@@ -112,24 +112,27 @@ def run_14_gate_suite():
     top_windows = auto_runner.extract_top_bm25_windows("Fourth Amendment warrantless surveillance", haystack, top_k=1)
     assert len(top_windows) == 1 and "Fourth Amendment" in top_windows[0]
 
-    # Gate B14: Autonomous Substring Lock & Plain-English Synthesis
+    # Gate B14: Autonomous Substring Lock & Plain-English Synthesis (1 fake rejected + 2 valid primary docs -> TRUE)
     with tempfile.TemporaryDirectory() as tmpdir:
         p_dir = pathlib.Path(tmpdir) / "primary"
         p_dir.mkdir()
-        (p_dir / "congress_record.txt").write_text(
+        (p_dir / "1_fabricated_claim.txt").write_text(
+            "Unrelated procedural note with no matching quote.", encoding="utf-8"
+        )
+        (p_dir / "2_congress_record.txt").write_text(
             "Roll Call 412 confirms the amendment passed with 218 affirmative signatures.", encoding="utf-8"
         )
-        (p_dir / "statute_text.txt").write_text(
+        (p_dir / "3_statute_text.txt").write_text(
             "Official House journal verifies 218 affirmative signatures were recorded.", encoding="utf-8"
         )
 
-        # LLM tries to fabricate a quote on file 1 (blocked by substring lock), succeeds verbatim on file 2
         auto_mock = iter([
             '{"relevant": true, "stance": "aff", "exact_quote": "Fabricated quote not in the file at all."}',
+            '{"relevant": true, "stance": "aff", "exact_quote": "Roll Call 412 confirms the amendment passed with 218 affirmative signatures."}',
             '{"relevant": true, "stance": "aff", "exact_quote": "Official House journal verifies 218 affirmative signatures were recorded."}',
             '{"p_false": 0.02, "p_true": 0.95, "p_uncertain": 0.03}',
             '{"p_false": 0.02, "p_true": 0.95, "p_uncertain": 0.03}',
-            "Official House journal verifies 218 affirmative signatures were recorded [DOC_2].",
+            "Official House journal verifies 218 affirmative signatures were recorded [DOC_3].",
         ])
         with patch.object(local_auditor, "call_local_llm", side_effect=lambda *a, **kw: next(auto_mock)):
             auto_out = auto_runner.ask_protocol(
@@ -138,7 +141,8 @@ def run_14_gate_suite():
                 topic="house_rules",
                 db_path=str(pathlib.Path(tmpdir) / "test.db"),
             )
-        assert auto_out["audit_receipt"]["unique_aff_sources"] == 1
+        assert auto_out["audit_receipt"]["unique_aff_sources"] == 2
+        assert auto_out["audit_receipt"]["V"] == "TRUE"
         assert "218 affirmative signatures" in auto_out["plain_english_answer"]
 
     return {"status": "ALL_14_GATES_PASSED", "gates_verified": 14}
