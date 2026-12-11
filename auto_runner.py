@@ -5,6 +5,7 @@ import json
 import math
 import pathlib
 import re
+import urllib.parse
 import urllib.request
 from living_cell import LivingFactCell
 import local_auditor
@@ -80,13 +81,22 @@ def extract_top_bm25_windows(query, full_text, window_words=180, stride=90, top_
 
 
 def _infer_provenance(source_label):
-    """Deterministically caps max credibility 'e' from path/URL provenance."""
+    """
+    Deterministically caps max credibility 'e' from path/URL provenance,
+    assigning distinct domain/file-stem org keys so independent primary records
+    are not falsely merged unless their text overlaps (Jaccard / zlib NCD).
+    """
     low = source_label.lower()
+    if low.startswith(("http://", "https://")):
+        org = urllib.parse.urlparse(low).netloc or low
+    else:
+        org = pathlib.Path(source_label).stem.lower()
+
     if any(k in low for k in ("/primary/", "\\primary\\", ".gov", "congress", "uscourts", "sec.gov", "doj.gov", "statute", "docket")):
-        return 1.0, "Primary_Official"
+        return 1.0, org
     if any(k in low for k in ("/wire/", "\\wire\\", "reuters", "apnews", "witness", "transcript", ".edu")):
-        return 0.5, "Corroborated_Secondary"
-    return 0.0, "Unverified_Commentary"
+        return 0.5, org
+    return 0.0, org
 
 
 def ingest_raw_inputs(question, docs_dir=None, urls=None, top_k_per_doc=2):
