@@ -140,7 +140,7 @@ def run_14_gate_suite():
             '{"relevant": true, "stance": "aff", "exact_quote": "Official House journal verifies 218 affirmative signatures were recorded."}',
             '{"p_false": 0.02, "p_true": 0.95, "p_uncertain": 0.03}',
             '{"p_false": 0.02, "p_true": 0.95, "p_uncertain": 0.03}',
-            "Official House journal verifies 218 affirmative signatures were recorded [DOC_3].",
+            "Roll Call 412 confirms the amendment passed with 218 affirmative signatures [DOC_2]. Official House journal verifies 218 affirmative signatures were recorded [DOC_3].",
         ])
         with patch.object(local_auditor, "call_local_llm", side_effect=lambda *a, **kw: next(auto_mock)):
             auto_out = auto_runner.ask_protocol(
