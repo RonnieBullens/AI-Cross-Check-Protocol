@@ -1,7 +1,7 @@
 import json
 from unittest.mock import patch
 from cross_check import cross_check_v2, run_benchmark_suite
-from living_cell import LivingFactCell, compute_source_hash, run_self_test as run_cell_test
+from living_cell import LivingFactCell, compute_source_hash
 import local_auditor
 
 def run_12_gate_suite():
@@ -37,7 +37,7 @@ def run_12_gate_suite():
         stored_polarity="aff",
         is_settled=True,
     )
-    assert b8_res.get("defeated_sources_pruned") == 1, f"B8 failed (check living_cell.py defeats support): {b8_res}"
+    assert b8_res.get("defeated_sources_pruned") == 1, f"B8 failed: {b8_res}"
     assert b8_res["unique_aff_sources"] == 0, f"B8 aff not pruned: {b8_res}"
     assert b8_res["unique_ref_sources"] == 1, f"B8 ref count wrong: {b8_res}"
 
@@ -48,11 +48,25 @@ def run_12_gate_suite():
     ok_trojan, _ = local_auditor.verify_clerk_output("The agency spent $4,160,000 in 2026 [DOC_1]. Secretly they spent 9999999 more.", docs)
     assert ok_trojan is False, "B9 trojan failed to block"
 
-    # Gate B10: Circular Memory & Exact-Topic Isolation
-    cell_test = run_cell_test()
-    assert cell_test["step_2_deduped_growth"]["unique_aff_sources"] == 3, f"B10 dedup failed: {cell_test}"
-    assert cell_test["step_4_weak_blocked"] == "UNPROVEN", f"B10 weak bond failed: {cell_test}"
-    assert cell.immune_check("law", stored_polarity="aff", is_settled=True)["bonded_molecules_recalled"] == 0, "B10 topic isolation failed"
+    # Gate B10: Circular Memory Deduplication, Weak-Rumor Block, & Exact-Topic Isolation
+    mem_cell = LivingFactCell(":memory:")
+    doc_1 = {"cluster_id": "US_Constitution", "e": 1.0, "text": "Congress shall make no law abridging the freedom of speech."}
+    doc_2 = {"cluster_id": "SCOTUS_Stanley", "e": 1.0, "text": "The State has no business telling a man in his own house what books he may read."}
+    doc_3 = {"cluster_id": "9th_Cir_Bernstein", "e": 1.0, "text": "Computer source code is protected speech under the First Amendment."}
+
+    v1 = mem_cell.bond_molecule("first_amendment", "Private expressive files are protected at home.", [doc_1, doc_2])
+    assert v1["V"] == "TRUE" and v1["b_T"] == 0.8996
+
+    v2 = mem_cell.immune_check("first_amendment", new_aff_receipts=[doc_1, doc_3], stored_polarity="aff", is_settled=True)
+    assert v2["unique_aff_sources"] == 3 and v2["b_T"] == 0.9570
+
+    v3 = mem_cell.immune_check("first_amendment", stored_polarity="ref", is_settled=True)
+    assert v3["V"] == "FALSE" and v3["b_F"] == 0.8996
+
+    weak_docs = [{"cluster_id": f"W{i}", "e": 0.5, "text": f"Rumor statement number {i}"} for i in range(4)]
+    mem_cell.bond_molecule("rumor_topic", "Unverified rumor claim.", weak_docs)
+    assert mem_cell.immune_check("rumor_topic", stored_polarity="aff", is_settled=True)["bonded_molecules_recalled"] == 0
+    assert mem_cell.immune_check("law", stored_polarity="aff", is_settled=True)["bonded_molecules_recalled"] == 0
 
     # Gate B11: Weak Opposite Rumor (e=0.1) Cannot Disable Primary Override (e=1.0)
     b11_res = cross_check_v2(
