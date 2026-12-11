@@ -84,3 +84,7 @@ Files Included
 License
 
 GNU AGPLv3 License
+
+
+[![AI Cross-Check Protocol CI](https://github.com)](https://github.com)
+
