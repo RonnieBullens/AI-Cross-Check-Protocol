@@ -1,23 +1,37 @@
 import json
 import re
 import urllib.request
+import zlib
 from cross_check import cross_check_v2, _clean_prob
 from living_cell import compute_source_hash
 
-
 def jaccard_sim(text_a, text_b):
-    """Word-level Jaccard similarity for syndication/PR-script detection."""
+    """Word-level Jaccard similarity for exact/near-exact PR-script detection."""
     wa = set(re.findall(r"\w+", text_a.lower()))
     wb = set(re.findall(r"\w+", text_b.lower()))
     if not wa or not wb:
         return 0.0
     return len(wa & wb) / len(wa | wb)
 
-
-def auto_cluster_sources(sources, sim_threshold=0.70):
+def compression_sim(text_a, text_b):
     """
-    Groups sources by shared (stance, parent_org) or >=70% text overlap within the same stance.
-    Each source dict requires: id, parent_org, stance ('aff'|'ref'), e (0|0.5|1.0), text.
+    Pure-Python Normalized Compression Similarity (1 - NCD) via zlib.
+    Catches synonym-spun narratives that evade word-level Jaccard overlap.
+    """
+    ba = " ".join(text_a.lower().split()).encode("utf-8")
+    bb = " ".join(text_b.lower().split()).encode("utf-8")
+    if len(ba) < 120 or len(bb) < 120:
+        return 0.0
+    za = len(zlib.compress(ba, level=9))
+    zb = len(zlib.compress(bb, level=9))
+    zab = len(zlib.compress(ba + b" " + bb, level=9))
+    ncd = (zab - min(za, zb)) / max(1, max(za, zb))
+    return max(0.0, min(1.0, 1.0 - ncd))
+
+def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.65):
+    """
+    Groups same-stance sources by shared parent_org, >=70% Jaccard overlap,
+    or >=65% compression pattern similarity into single 1/|C| clusters.
     """
     clusters_by_stance = {"aff": [], "ref": []}
     tagged = []
@@ -40,25 +54,34 @@ def auto_cluster_sources(sources, sim_threshold=0.70):
             if jaccard_sim(src["text"], rep["text"]) >= sim_threshold:
                 assigned = f"{stance}_cluster_{idx}"
                 break
+            if compression_sim(src["text"], rep["text"]) >= ncd_threshold:
+                assigned = f"{stance}_cluster_{idx}"
+                break
         if assigned is None:
             assigned = f"{stance}_cluster_{len(stance_clusters)}"
             stance_clusters.append(src)
-        tagged.append((assigned, _clean_prob(src["e"]), stance, src["id"], src["text"], h))
+        tagged.append((
+            assigned,
+            _clean_prob(src["e"]),
+            stance,
+            src["id"],
+            src["text"],
+            h,
+            list(src.get("defeats", [])),
+        ))
     return tagged
 
-
 def _extract_numbers(text):
-    """Normalizes comma-formatted numbers (e.g., '4,160,000' -> '4160000') before matching."""
+    """Normalizes comma-formatted numbers before matching."""
     no_commas = re.sub(r"(?<=\d),(?=\d)", "", text)
     return set(re.findall(r"\b\d+(?:\.\d+)?\b", no_commas))
-
 
 def verify_clerk_output(response_text, allowed_docs):
     """
     Blocks internal training-data hallucinations:
     1. Rejects unknown [DOC_X] citations.
-    2. Enforces that every non-empty sentence carries at least one [DOC_X] tag.
-    3. Rejects any numeric figure in the output not found verbatim in retrieved docs.
+    2. Enforces sentence-level [DOC_X] citation coverage.
+    3. Rejects any numeric figure not found verbatim in retrieved docs.
     """
     if not response_text or not response_text.strip():
         return False, "Empty clerk response"
@@ -85,7 +108,6 @@ def verify_clerk_output(response_text, allowed_docs):
         return False, f"Unverified numbers detected: {hallucinated_nums}"
     return True, "VERIFIED"
 
-
 def _parse_belief_json(raw_text):
     """Safely extracts a (p_false, p_true, p_uncertain) tuple from local LLM output."""
     try:
@@ -99,7 +121,6 @@ def _parse_belief_json(raw_text):
         return (pf, pt, pu)
     except Exception:
         return (0.0, 0.0, 1.0)
-
 
 def call_local_llm(prompt, model="llama3.1", endpoint="http://localhost:11434/api/generate", json_mode=False):
     """Calls a local Ollama instance using Python's built-in urllib (zero pip installs)."""
@@ -119,7 +140,6 @@ def call_local_llm(prompt, model="llama3.1", endpoint="http://localhost:11434/ap
     with urllib.request.urlopen(req, timeout=60) as resp:
         return json.loads(resp.read().decode("utf-8"))["response"]
 
-
 def audit_claim_local(
     claim,
     sources,
@@ -133,12 +153,15 @@ def audit_claim_local(
 ):
     """
     Full 4-layer local audit:
-    Cluster -> LivingFactCell Dedup Union -> Dual-Pass -> Math Gate -> Context-Only Clerk.
+    Stance-Isolated Cluster (Jaccard + NCD) -> Defeat Pruning -> Dual-Pass -> Math Gate -> Clerk.
     """
     clustered = auto_cluster_sources(sources)
 
-    aff_map = {h: (cid, e) for cid, e, stance, _, _, h in clustered if stance == "aff"}
-    ref_map = {h: (cid, e) for cid, e, stance, _, _, h in clustered if stance == "ref"}
+    aff_map = {h: (cid, e) for cid, e, stance, _, _, h, _ in clustered if stance == "aff"}
+    ref_map = {h: (cid, e) for cid, e, stance, _, _, h, _ in clustered if stance == "ref"}
+    defeated_hashes = {
+        dh for _, e, _, _, _, _, defeats in clustered if e == 1.0 for dh in defeats
+    }
 
     bonded_recalled = 0
     if fact_cell is not None and topic:
@@ -149,12 +172,16 @@ def audit_claim_local(
         for h, pair in mem["ref_map"].items():
             ref_map.setdefault(h, pair)
 
+    aff_map = {h: v for h, v in aff_map.items() if h not in defeated_hashes}
+    ref_map = {h: v for h, v in ref_map.items() if h not in defeated_hashes}
+
     aff = list(aff_map.values())
     ref = list(ref_map.values())
 
+    active_clustered = [item for item in clustered if item[5] not in defeated_hashes]
     receipt_block = "\n".join(
         f"[{doc_id}] (e={e}, stance={stance}): {text}"
-        for _, e, stance, doc_id, text, _ in clustered
+        for _, e, stance, doc_id, text, _, _ in active_clustered
     )
 
     p_raw = call_local_llm(
@@ -178,12 +205,13 @@ def audit_claim_local(
     )
     verdict["unique_aff_sources"] = len(aff_map)
     verdict["unique_ref_sources"] = len(ref_map)
+    verdict["defeated_sources_pruned"] = len(defeated_hashes)
     verdict["bonded_molecules_recalled"] = bonded_recalled
 
     if auto_bond and fact_cell is not None and topic and verdict["V"] == "TRUE":
         bond_payload = [
-            {"cluster_id": cid, "e": e, "side": stance, "text": text}
-            for cid, e, stance, _, text, _ in clustered
+            {"cluster_id": cid, "e": e, "side": stance, "text": text, "defeats": defeats}
+            for cid, e, stance, _, text, _, defeats in active_clustered
         ]
         fact_cell.bond_molecule(topic, claim, bond_payload, is_settled=is_settled)
 
@@ -194,7 +222,7 @@ def audit_claim_local(
         )
         return verdict
 
-    allowed_docs = [{"id": doc_id, "text": text} for _, _, _, doc_id, text, _ in clustered]
+    allowed_docs = [{"id": doc_id, "text": text} for _, _, _, doc_id, text, _, _ in active_clustered]
     clerk_prompt = (
         f"SYSTEM RULE: You are a locked court clerk. The deterministic verdict is {verdict['V']}. "
         f"Summarize ONLY using <PRIMARY_RECEIPTS>. Copy numbers verbatim. Do NOT use outside training memory. "
