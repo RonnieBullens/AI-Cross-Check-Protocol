@@ -4,14 +4,14 @@ from collections import Counter
 
 
 def _clean_prob(x):
-    """Sanitizes inputs against negative, NaN, or infinite float injection."""
+    """Sanitizes inputs against negative, >1.0, NaN, or infinite float injection."""
     try:
         val = float(x)
     except (TypeError, ValueError):
         return 0.0
     if not math.isfinite(val) or val < 0.0:
         return 0.0
-    return val
+    return min(1.0, val)
 
 
 def jsd_score(p, q):
@@ -33,10 +33,12 @@ def jsd_score(p, q):
 
 
 def score_side(receipts):
-    """Collapses syndicated/same-ownership clusters via 1 / |C| weighting."""
+    """Collapses syndicated/same-ownership clusters via 1 / |C| weighting (ignoring e == 0 noise)."""
     if not receipts:
         return 0.0
-    cleaned = [(cid, _clean_prob(e)) for cid, e in receipts]
+    cleaned = [(cid, _clean_prob(e)) for cid, e in receipts if _clean_prob(e) > 0.0]
+    if not cleaned:
+        return 0.0
     counts = Counter(cid for cid, _ in cleaned)
     return sum((1.0 / counts[cid]) * e for cid, e in cleaned)
 
