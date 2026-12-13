@@ -180,8 +180,7 @@ def run_24_gate_suite():
     shared_script = " ".join([f"token{i}" for i in range(90)])
     padded_a = " ".join([f"intro{i}" for i in range(200)]) + " " + shared_script + " " + " ".join([f"outro{i}" for i in range(200)])
     padded_b = " ".join([f"alpha{i}" for i in range(200)]) + " " + shared_script + " " + " ".join([f"omega{i}" for i in range(200)])
-    padded_cluster = local_auditor.auto_cluster_sources([
-        {"id": "D1", "parent_org": "Blog1", "stance": "aff", "e": 0.5, "text": padded_a},{"id": "D2", "parent_org": "Blog2", "stance": "aff", "e": 0.5, "text": padded_b},
+    padded_cluster = local_auditor.auto_cluster_sources([{"id": "D1", "parent_org": "Blog1", "stance": "aff", "e": 0.5, "text": padded_a},{"id": "D2", "parent_org": "Blog2", "stance": "aff", "e": 0.5, "text": padded_b},
 ])
 assert len({item[0] for item in padded_cluster}) == 1
 b24_res = cross_check_v2([("F1", 1.0)], list(), is_settled=False, t_age=-3650.0)
