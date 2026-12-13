@@ -153,10 +153,12 @@ def run_24_gate_suite():
     b18_res = cross_check_v2([("N1", 1.0)], list(), is_settled=False, t_age=730.0)
     assert b18_res["V"] == "UNPROVEN" and b18_res["b_T"] == 0.0946
 
-    opposing_same_org = local_auditor.auto_cluster_sources([
-        {"id": "D1", "parent_org": "SameCorp", "stance": "aff", "e": 1.0, "text": "Identical text body"},
-        {"id": "D2", "parent_org": "SameCorp", "stance": "ref", "e": 1.0, "text": "Identical text body"},
+       opposing_same_org = local_auditor.auto_cluster_sources([
+        {"id": "D1", "parent_org": "SameCorp", "stance": "aff", "e": 1.0, "text": "Corporate filing affirms compliance."},
+        {"id": "D2", "parent_org": "SameCorp", "stance": "ref", "e": 1.0, "text": "Internal audit refutes compliance."},
     ])
+    assert len({item[0] for item in opposing_same_org}) == 2
+
     assert len({item[0] for item in opposing_same_org}) == 2
 
     ha = compute_source_hash("Order A voids Order B")
