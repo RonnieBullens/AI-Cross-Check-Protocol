@@ -245,7 +245,7 @@ if __name__ == "__main__":
     ap.add_argument("--model", default="llama3.1", help="Local Ollama / OpenAI-compatible model name")
     args = ap.parse_args()
 
-    out = ask_protocol(
-        question=args.question,
-        docs_dir=args.docs,
-        urls=args.url,
+    out = ask_protocol(args.question, docs_dir=args.docs, urls=args.url, topic=args.topic, db_path=args.db, model=args.model)
+    print(out["plain_english_answer"])
+    print("\n--- DETERMINISTIC RECEIPT ---")
+    print(json.dumps(out["audit_receipt"], indent=2))
