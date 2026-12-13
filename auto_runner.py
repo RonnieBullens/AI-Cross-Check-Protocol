@@ -246,21 +246,26 @@ def ask_protocol(question, docs_dir=None, urls=None, topic="general", db_path="l
     elif v_label in ("PARTIAL", "CONTESTED"):
         headline = f"It's mixed - credible records exist on both sides (True: {verdict['b_T']*100:.1f}%, False: {verdict['b_F']*100:.1f}%)."
     else:
-        headline = f"Unproven - there aren't enough independent primary records yet to confirm or deny this (Uncertainty: {verdict['u']*100:.1f}%)."clean_summary = re.sub(r"DOC_\d+", "", verdict["summary"]).strip()
-return {
-"plain_english_answer": f"{headline}\n\n{clean_summary}",
-"audit_receipt": verdict,
-}
-if name == "main":
-ap = argparse.ArgumentParser(description="Autonomous AI Cross-Check Protocol v2.0 Runner")
-ap.add_argument("question", help="Plain-English question or claim to audit")
-ap.add_argument("--docs", default=None, help="Directory of local .txt/.md/.html/.csv/.json/.pdf files")
-ap.add_argument("--url", action="append", default=[], help="URL to fetch and audit (repeatable)")
-ap.add_argument("--topic", default="general", help="Exact topic key in LivingFactCell")
-ap.add_argument("--db", default="living_facts.db", help="SQLite database path")
-ap.add_argument("--model", default="llama3.1", help="Local Ollama / OpenAI-compatible model name")
-args = ap.parse_args()
-out = ask_protocol(args.question, docs_dir=args.docs, urls=args.url, topic=args.topic, db_path=args.db, model=args.model)
-print(out["plain_english_answer"])
-print("\n--- DETERMINISTIC RECEIPT ---")
-print(json.dumps(out["audit_receipt"], indent=2))
+        headline = f"Unproven - there aren't enough independent primary records yet to confirm or deny this (Uncertainty: {verdict['u']*100:.1f}%)."
+
+    clean_summary = re.sub(r"\[DOC_\d+\]", "", verdict["summary"]).strip()
+    return {
+        "plain_english_answer": f"{headline}\n\n{clean_summary}",
+        "audit_receipt": verdict,
+    }
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description="Autonomous AI Cross-Check Protocol v2.0 Runner")
+    ap.add_argument("question", help="Plain-English question or claim to audit")
+    ap.add_argument("--docs", default=None, help="Directory of local .txt/.md/.html/.csv/.json/.pdf files")
+    ap.add_argument("--url", action="append", default=list(), help="URL to fetch and audit (repeatable)")
+    ap.add_argument("--topic", default="general", help="Exact topic key in LivingFactCell")
+    ap.add_argument("--db", default="living_facts.db", help="SQLite database path")
+    ap.add_argument("--model", default="llama3.1", help="Local Ollama / OpenAI-compatible model name")
+    args = ap.parse_args()
+
+    out = ask_protocol(args.question, docs_dir=args.docs, urls=args.url, topic=args.topic, db_path=args.db, model=args.model)
+    print(out["plain_english_answer"])
+    print("\n--- DETERMINISTIC RECEIPT ---")
+    print(json.dumps(out["audit_receipt"], indent=2))
