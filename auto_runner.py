@@ -7,9 +7,9 @@ import pathlib
 import re
 import urllib.parse
 import urllib.request
+import zlib
 from living_cell import LivingFactCell
 import local_auditor
-
 
 class _HTMLStripper(html.parser.HTMLParser):
     def __init__(self):
@@ -29,6 +29,24 @@ class _HTMLStripper(html.parser.HTMLParser):
         if self._skip_depth == 0 and data.strip():
             self.chunks.append(data.strip())
 
+def _extract_pdf_text(raw_bytes):
+    """
+    Pure-Python PDF text extractor (zero external libraries).
+    Decompresses FlateDecode streams via zlib and extracts literal text operators.
+    """
+    chunks = []
+    for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", raw_bytes, re.DOTALL):
+        stream_data = match.group(1)
+        try:
+            decoded = zlib.decompress(stream_data)
+        except Exception:
+            decoded = stream_data
+        text_block = decoded.decode("latin-1", errors="ignore")
+        for lit in re.findall(r"\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*(?:Tj|'|\"|TJ)", text_block):
+            cleaned = lit.replace(r"\(", "(").replace(r"\)", ")").replace(r"\\", "\\")
+            if cleaned.strip():
+                chunks.append(cleaned.strip())
+    return " ".join(" ".join(chunks).split())
 
 def _clean_text(raw_text, is_html=False):
     if is_html:
@@ -37,10 +55,8 @@ def _clean_text(raw_text, is_html=False):
         raw_text = " ".join(parser.chunks)
     return " ".join(raw_text.split())
 
-
 def _tokenize(text):
     return [w for w in re.findall(r"\w+", text.lower()) if len(w) > 2]
-
 
 def extract_top_bm25_windows(query, full_text, window_words=180, stride=90, top_k=2):
     """
@@ -88,14 +104,11 @@ def extract_top_bm25_windows(query, full_text, window_words=180, stride=90, top_
     top = [w for s, _, w in scored[:top_k] if s > 0.0]
     return top if top else windows[:1]
 
-
 def _infer_provenance(source_label):
     """
     Deterministically caps max credibility 'e' from path/URL provenance,
     using exact hostname suffix verification for URLs so spoofed domains
-    (e.g. congress-news-blog.com) cannot claim e = 1.0, while assigning
-    distinct domain/file-stem org keys so independent primary records
-    are not falsely merged unless their text overlaps (Jaccard / zlib NCD).
+    (e.g. fake-congress-news.com) cannot claim e = 1.0.
     """
     low = source_label.lower().strip()
     if low.startswith(("http://", "https://")):
@@ -119,35 +132,43 @@ def _infer_provenance(source_label):
         return 0.5, org
     return 0.0, org
 
-
 def ingest_raw_inputs(question, docs_dir=None, urls=None, top_k_per_doc=2):
-    """Loads local files and/or URLs and extracts top BM25 passages for each source."""
+    """Loads local files (.txt/.md/.json/.csv/.html/.pdf) and/or URLs and extracts top BM25 passages."""
     passages = []
     if docs_dir:
         root = pathlib.Path(docs_dir)
         for path in sorted(root.rglob("*")):
-            if path.is_file() and path.suffix.lower() in (".txt", ".md", ".json", ".csv", ".html", ".htm"):
+            if not path.is_file():
+                continue
+            ext = path.suffix.lower()
+            if ext == ".pdf":
+                text = _extract_pdf_text(path.read_bytes())
+            elif ext in (".txt", ".md", ".json", ".csv", ".html", ".htm"):
                 text = _clean_text(
                     path.read_text(encoding="utf-8", errors="ignore"),
-                    is_html=path.suffix.lower() in (".html", ".htm"),
+                    is_html=ext in (".html", ".htm"),
                 )
-                if text:
-                    max_e, org = _infer_provenance(str(path))
-                    for w in extract_top_bm25_windows(question, text, top_k=top_k_per_doc):
-                        passages.append({"label": str(path), "text": w, "max_e": max_e, "parent_org": org})
+            else:
+                continue
+            if text:
+                max_e, org = _infer_provenance(str(path))
+                for w in extract_top_bm25_windows(question, text, top_k=top_k_per_doc):
+                    passages.append({"label": str(path), "text": w, "max_e": max_e, "parent_org": org})
 
     for url in (urls or []):
         req = urllib.request.Request(url, headers={"User-Agent": "AI-Cross-Check-Protocol/2.0"})
         with urllib.request.urlopen(req, timeout=20) as resp:
-            html_body = resp.read().decode("utf-8", errors="ignore")
-        text = _clean_text(html_body, is_html=True)
+            raw_bytes = resp.read()
+        if url.lower().split("?")[0].endswith(".pdf") or raw_bytes[:5] == b"%PDF-":
+            text = _extract_pdf_text(raw_bytes)
+        else:
+            text = _clean_text(raw_bytes.decode("utf-8", errors="ignore"), is_html=True)
         if text:
             max_e, org = _infer_provenance(url)
             for w in extract_top_bm25_windows(question, text, top_k=top_k_per_doc):
                 passages.append({"label": url, "text": w, "max_e": max_e, "parent_org": org})
 
     return passages
-
 
 def ai_extract_receipts(question, raw_items, model="llama3.1"):
     """
@@ -202,7 +223,6 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
         })
     return structured_sources
 
-
 def ask_protocol(question, docs_dir=None, urls=None, topic="general", db_path="living_facts.db", model="llama3.1"):
     """End-to-end autonomous pipeline: BM25 Retrieve -> AI Extract -> Math Gate -> Plain-English Answer."""
     cell = LivingFactCell(db_path)
@@ -226,26 +246,21 @@ def ask_protocol(question, docs_dir=None, urls=None, topic="general", db_path="l
     elif v_label in ("PARTIAL", "CONTESTED"):
         headline = f"It's mixed - credible records exist on both sides (True: {verdict['b_T']*100:.1f}%, False: {verdict['b_F']*100:.1f}%)."
     else:
-        headline = f"Unproven - there aren't enough independent primary records yet to confirm or deny this (Uncertainty: {verdict['u']*100:.1f}%)."
-
-    clean_summary = re.sub(r"\[DOC_\d+\]", "", verdict["summary"]).strip()
-    return {
-        "plain_english_answer": f"{headline}\n\n{clean_summary}",
-        "audit_receipt": verdict,
-    }
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="Autonomous AI Cross-Check Protocol v2.0 Runner")
-    ap.add_argument("question", help="Plain-English question or claim to audit")
-    ap.add_argument("--docs", default=None, help="Directory of local .txt/.md/.html/.csv/.json files")
-    ap.add_argument("--url", action="append", default=[], help="URL to fetch and audit (repeatable)")
-    ap.add_argument("--topic", default="general", help="Exact topic key in LivingFactCell")
-    ap.add_argument("--db", default="living_facts.db", help="SQLite database path")
-    ap.add_argument("--model", default="llama3.1", help="Local Ollama / OpenAI-compatible model name")
-    args = ap.parse_args()
-
-    out = ask_protocol(args.question, docs_dir=args.docs, urls=args.url, topic=args.topic, db_path=args.db, model=args.model)
-    print(out["plain_english_answer"])
-    print("\n--- DETERMINISTIC RECEIPT ---")
-    print(json.dumps(out["audit_receipt"], indent=2))
+        headline = f"Unproven - there aren't enough independent primary records yet to confirm or deny this (Uncertainty: {verdict['u']*100:.1f}%)."clean_summary = re.sub(r"DOC_\d+", "", verdict["summary"]).strip()
+return {
+"plain_english_answer": f"{headline}\n\n{clean_summary}",
+"audit_receipt": verdict,
+}
+if name == "main":
+ap = argparse.ArgumentParser(description="Autonomous AI Cross-Check Protocol v2.0 Runner")
+ap.add_argument("question", help="Plain-English question or claim to audit")
+ap.add_argument("--docs", default=None, help="Directory of local .txt/.md/.html/.csv/.json/.pdf files")
+ap.add_argument("--url", action="append", default=[], help="URL to fetch and audit (repeatable)")
+ap.add_argument("--topic", default="general", help="Exact topic key in LivingFactCell")
+ap.add_argument("--db", default="living_facts.db", help="SQLite database path")
+ap.add_argument("--model", default="llama3.1", help="Local Ollama / OpenAI-compatible model name")
+args = ap.parse_args()
+out = ask_protocol(args.question, docs_dir=args.docs, urls=args.url, topic=args.topic, db_path=args.db, model=args.model)
+print(out["plain_english_answer"])
+print("\n--- DETERMINISTIC RECEIPT ---")
+print(json.dumps(out["audit_receipt"], indent=2))
