@@ -80,7 +80,6 @@ def run_24_gate_suite():
     mem_cell.bond_molecule("rumor_topic", "Unverified rumor claim.", weak_docs)
     assert mem_cell.immune_check("rumor_topic", stored_polarity="aff", is_settled=True)["bonded_molecules_recalled"] == 0
     assert mem_cell.immune_check("law", stored_polarity="aff", is_settled=True)["bonded_molecules_recalled"] == 0
-
     b11_res = cross_check_v2(
         aff=[("Primary_1", 1.0), ("Primary_2", 1.0)],
         ref=[("Blog_Rumor", 0.1)],
@@ -180,25 +179,33 @@ def run_24_gate_suite():
     shared_script = " ".join([f"token{i}" for i in range(90)])
     padded_a = " ".join([f"intro{i}" for i in range(200)]) + " " + shared_script + " " + " ".join([f"outro{i}" for i in range(200)])
     padded_b = " ".join([f"alpha{i}" for i in range(200)]) + " " + shared_script + " " + " ".join([f"omega{i}" for i in range(200)])
-    padded_cluster = local_auditor.auto_cluster_sources([{"id": "D1", "parent_org": "Blog1", "stance": "aff", "e": 0.5, "text": padded_a},{"id": "D2", "parent_org": "Blog2", "stance": "aff", "e": 0.5, "text": padded_b},
-])
-assert len({item[0] for item in padded_cluster}) == 1
-b24_res = cross_check_v2([("F1", 1.0)], list(), is_settled=False, t_age=-3650.0)
-assert b24_res["u"] >= 0.0 and b24_res["b_T"] <= 1.0
-ok_sign, _ = local_auditor.verify_clerk_output("Revenue grew by 5% [DOC_1].", [{"id": "DOC_1", "text": "Quarterly filing reports revenue changed by -5%."}])
-assert ok_sign is False
-ok_unit, _ = local_auditor.verify_clerk_output("The contract totaled 500 billion [DOC_1].", [{"id": "DOC_1", "text": "The contract totaled 500 million."}])
-assert ok_unit is False
-b25_clamp = cross_check_v2([("FakeHigh", 100.0)], list(), is_settled=True)
-assert b25_clamp["V"] == "UNPROVEN" and b25_clamp["b_T"] == 0.6992
-b25_dilute = cross_check_v2([("C1", 1.0), ("C2", 1.0)] + [("C1", 0.0)] * 9, list(), is_settled=True)
-assert b25_dilute["V"] == "TRUE" and b25_dilute["b_T"] == 0.8996
-pdf_stream = zlib.compress(b"BT (Verified GAO audit statement.) Tj ET")
-fake_pdf = b"%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n" + pdf_stream + b"\nendstream\nendobj"
-assert auto_runner._extract_pdf_text(fake_pdf) == "Verified GAO audit statement."
-bench = benchmark_eval.run_head_to_head_benchmark()
-assert bench["protocol_score"] == "12/12 (100.0%)"
-assert "AI Cross-Check Protocol v2.0" in web_ui.HTML_PAGE
-return {"status": "ALL_27_GATES_PASSED", "gates_verified": 27}
-if name == "main":
-print(json.dumps(run_24_gate_suite(), indent=2))
+    padded_cluster = local_auditor.auto_cluster_sources([
+        {"id": "D1", "parent_org": "Blog1", "stance": "aff", "e": 0.5, "text": padded_a},
+        {"id": "D2", "parent_org": "Blog2", "stance": "aff", "e": 0.5, "text": padded_b},
+    ])
+    assert len({item[0] for item in padded_cluster}) == 1
+
+    b24_res = cross_check_v2([("F1", 1.0)], list(), is_settled=False, t_age=-3650.0)
+    assert b24_res["u"] >= 0.0 and b24_res["b_T"] <= 1.0
+    ok_sign, _ = local_auditor.verify_clerk_output("Revenue grew by 5% [DOC_1].", [{"id": "DOC_1", "text": "Quarterly filing reports revenue changed by -5%."}])
+    assert ok_sign is False
+    ok_unit, _ = local_auditor.verify_clerk_output("The contract totaled 500 billion [DOC_1].", [{"id": "DOC_1", "text": "The contract totaled 500 million."}])
+    assert ok_unit is False
+
+    b25_clamp = cross_check_v2([("FakeHigh", 100.0)], list(), is_settled=True)
+    assert b25_clamp["V"] == "UNPROVEN" and b25_clamp["b_T"] == 0.6992
+    b25_dilute = cross_check_v2([("C1", 1.0), ("C2", 1.0)] + [("C1", 0.0)] * 9, list(), is_settled=True)
+    assert b25_dilute["V"] == "TRUE" and b25_dilute["b_T"] == 0.8996
+
+    pdf_stream = zlib.compress(b"BT (Verified GAO audit statement.) Tj ET")
+    fake_pdf = b"%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n" + pdf_stream + b"\nendstream\nendobj"
+    assert auto_runner._extract_pdf_text(fake_pdf) == "Verified GAO audit statement."
+
+    bench = benchmark_eval.run_head_to_head_benchmark()
+    assert bench["protocol_score"] == "12/12 (100.0%)"
+    assert "AI Cross-Check Protocol v2.0" in web_ui.HTML_PAGE
+
+    return {"status": "ALL_27_GATES_PASSED", "gates_verified": 27}
+
+if __name__ == "__main__":
+    print(json.dumps(run_24_gate_suite(), indent=2))
