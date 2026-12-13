@@ -59,25 +59,27 @@ DoD_OIG_Audit | aff | 1.0</textarea>
 <script>
 async function runAudit() {
   const lines = document.getElementById("receipts").value.trim().split("\\n");
-  const aff = [], ref = [];
+  const aff = new Array();
+  const ref = new Array();
   for (const line of lines) {
     const parts = line.split("|").map(s => s.trim());
     if (parts.length < 3) continue;
-    const item = [parts[0], parseFloat(parts[2])];
-    if (parts[1].toLowerCase() === "ref") ref.push(item); else aff.push(item);
+    const item = new Array(parts.at(0), parseFloat(parts.at(2)));
+    if (parts.at(1).toLowerCase() === "ref") ref.push(item); else aff.push(item);
   }
   const bias = document.getElementById("bias").value;
   let pass_p = null;
-  if (bias === "sycophant_true") pass_p = [0.05, 0.90, 0.05];
-  if (bias === "sycophant_false") pass_p = [0.90, 0.05, 0.05];
+  if (bias === "sycophant_true") pass_p = new Array(0.05, 0.90, 0.05);
+  if (bias === "sycophant_false") pass_p = new Array(0.90, 0.05, 0.05);
   const res = await fetch("/api/verify", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({
-      aff, ref,
+      aff: aff,
+      ref: ref,
       is_settled: document.getElementById("settled").value === "true",
       t_age: parseFloat(document.getElementById("tage").value || "0"),
-      pass_p
+      pass_p: pass_p
     })
   });
   const data = await res.json();
@@ -105,8 +107,8 @@ class AuditHandler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", 0))
         payload = json.loads(self.rfile.read(length).decode("utf-8"))
         res = cross_check_v2(
-            aff=payload.get("aff", []),
-            ref=payload.get("ref", []),
+            aff=payload.get("aff", list()),
+            ref=payload.get("ref", list()),
             t_age=payload.get("t_age", 0.0),
             is_settled=payload.get("is_settled", True),
             pass_p=payload.get("pass_p"),
