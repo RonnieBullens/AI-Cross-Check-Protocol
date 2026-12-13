@@ -152,7 +152,7 @@ def ingest_raw_inputs(question, docs_dir=None, urls=None, top_k_per_doc=2):
 def ai_extract_receipts(question, raw_items, model="llama3.1"):
     """
     Lets the local LLM read retrieved passages, tag 'aff'/'ref' stance, and pull verbatim quotes,
-    enforcing a strict substring lock so the AI cannot fabricate evidence.
+    enforcing a sentence-boundary substring lock so the AI cannot fabricate or truncate evidence.
     """
     structured_sources = []
     for idx, item in enumerate(raw_items, start=1):
@@ -179,8 +179,18 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
         if stance not in ("aff", "ref") or len(quote) < 15:
             continue
 
-        # Substring Lock: reject if LLM altered or hallucinated the quote
-        if quote.lower() not in item["text"].lower():
+        # Sentence-Boundary Substring Lock: rejects mid-sentence truncation or fabricated quotes
+        src_low = item["text"].lower()
+        q_low = quote.lower()
+        idx_pos = src_low.find(q_low)
+        if idx_pos == -1:
+            continue
+        before_ok = idx_pos == 0 or (
+            idx_pos >= 2 and src_low[idx_pos - 1] == " " and src_low[idx_pos - 2] in ".!?\"'"
+        )
+        end_pos = idx_pos + len(q_low)
+        after_ok = end_pos == len(src_low) or src_low[end_pos] in ".!?\"'"
+        if not (before_ok and after_ok):
             continue
 
         structured_sources.append({
@@ -239,10 +249,3 @@ if __name__ == "__main__":
         question=args.question,
         docs_dir=args.docs,
         urls=args.url,
-        topic=args.topic,
-        db_path=args.db,
-        model=args.model,
-    )
-    print(out["plain_english_answer"])
-    print("\n--- DETERMINISTIC RECEIPT ---")
-    print(json.dumps(out["audit_receipt"], indent=2))
