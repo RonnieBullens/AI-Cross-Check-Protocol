@@ -73,9 +73,10 @@ def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15):
     return tagged
 
 def _extract_numbers(text):
-    """Normalizes comma-formatted numbers before matching."""
+    """Normalizes comma-formatted numbers and captures optional leading sign."""
     no_commas = re.sub(r"(?<=\d),(?=\d)", "", text)
-    return set(re.findall(r"\b\d+(?:\.\d+)?\b", no_commas))
+    # Capture optional +/– so that 5 and -5 are distinct
+    return set(re.findall(r"[+-]?\b\d+(?:\.\d+)?\b", no_commas))
 
 def verify_clerk_output(response_text, allowed_docs):
     """
