@@ -73,17 +73,22 @@ def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15):
     return tagged
 
 def _extract_numbers(text):
-    """Normalizes comma-formatted numbers and captures optional leading sign."""
+    """
+    Extracts signed numbers and optional following magnitude words.
+    Captures '500', '500 million', '500 billion', '-5%', '5 percent', etc.
+    so unit/sign mismatches are rejected.
+    """
     no_commas = re.sub(r"(?<=\d),(?=\d)", "", text)
-    # Capture optional +/– so that 5 and -5 are distinct
-    return set(re.findall(r"[+-]?\b\d+(?:\.\d+)?\b", no_commas))
+    # Optional sign + number + optional magnitude word / percent
+    pattern = r"[+-]?\b\d+(?:\.\d+)?\b(?:\s*(?:million|billion|trillion|thousand|percent|%))?"
+    return set(re.findall(pattern, no_commas, re.IGNORECASE))
 
 def verify_clerk_output(response_text, allowed_docs):
     """
     Blocks internal training-data hallucinations:
     1. Rejects unknown [DOC_X] citations.
     2. Enforces sentence-level [DOC_X] citation coverage.
-    3. Rejects any numeric figure not found verbatim in retrieved docs.
+    3. Rejects any numeric figure (including sign and unit) not found verbatim in retrieved docs.
     """
     if not response_text or not response_text.strip():
         return False, "Empty clerk response"
