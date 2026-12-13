@@ -122,8 +122,8 @@ def run_24_gate_suite():
             '{"relevant": true, "stance": "aff", "exact_quote": "Roll Call 412 confirms the amendment passed with 218 affirmative signatures."}',
             '{"relevant": true, "stance": "aff", "exact_quote": "Official House journal verifies 218 affirmative signatures were recorded."}',
             '{"p_false": 0.02, "p_true": 0.95, "p_uncertain": 0.03}',
-            '{"p_false": 0.02, "p_true": 0.95, "p_uncertain": 0.03}',
-            )
+            '{"p_false": 0.02, "p_true": 0.95, "p_uncertain": 0.03}'),
+        ]
         
         b11_res = cross_check_v2(
         aff=[("Primary_1", 1.0), ("Primary_2", 1.0)],
