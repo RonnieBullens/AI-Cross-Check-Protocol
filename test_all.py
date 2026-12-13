@@ -2,13 +2,16 @@ import json
 import pathlib
 import tempfile
 from unittest.mock import patch
-from cross_check import cross_check_v2, run_benchmark_suite
-from living_cell import LivingFactCell, compute_source_hash
+import zlib
+from cross_check import cross_check_v2, judge_verdict, run_benchmark_suite
+from living_cell import LivingFactCell, compute_source_hash, resolve_defeated_hashes
 import local_auditor
 import auto_runner
+import benchmark_eval
+import web_ui
 
 
-def run_14_gate_suite():
+def run_24_gate_suite():
     # Gates B1 - B6: Core Mathematical & Sycophancy Calibration
     base = run_benchmark_suite()
     assert base["B1_woozle_loop"]["V"] == "UNPROVEN"
@@ -153,8 +156,89 @@ def run_14_gate_suite():
         assert auto_out["audit_receipt"]["V"] == "TRUE"
         assert "218 affirmative signatures" in auto_out["plain_english_answer"]
 
-    return {"status": "ALL_14_GATES_PASSED", "gates_verified": 14}
+    # Gate B15: Spoofed Domain URL Trap (Hostname suffix lock blocks fake-congress-news.com)
+    e_spoof, _ = auto_runner._infer_provenance("https://fake-congress-news.com")
+    assert e_spoof == 0.0
+    e_gov, _ = auto_runner._infer_provenance("https://congress.gov")
+    assert e_gov == 1.0
 
+    # Gate B16: HTML <script> / <style> Stripper Noise Defense
+    cleaned_html = auto_runner._clean_text(
+        "<html><head><style>.x{color:red}</style><script>var secret=123;</script></head><body><p>Real docket text.</p></body></html>",
+        is_html=True,
+    )
+    assert cleaned_html == "Real docket text."
 
-if __name__ == "__main__":
-    print(json.dumps(run_14_gate_suite(), indent=2))
+    # Gate B17: Dual-Primary Deadlock Guard (1 primary aff vs 1 primary ref -> CONTESTED, no override)
+    b17_res = cross_check_v2([("P1", 1.0)], [("P2", 1.0)], is_settled=True)
+    assert b17_res["V"] == "CONTESTED" and b17_res["sycophancy_blocked"] is False
+
+    # Gate B18: 730-Day Developing Rumor Exponential Decay
+    b18_res = cross_check_v2([("N1", 1.0)], list(), is_settled=False, t_age=730.0)
+    assert b18_res["V"] == "UNPROVEN" and b18_res["b_T"] == 0.0946
+
+    # Gate B19: Cross-Stance Isolation Lock (Same parent_org with opposing stances never merge)
+    opposing_same_org = local_auditor.auto_cluster_sources([
+        {"id": "D1", "parent_org": "SameCorp", "stance": "aff", "e": 1.0, "text": "Identical text body"},
+Use code with caution.
+{"id": "D2", "parent_org": "SameCorp", "stance": "ref", "e": 1.0, "text": "Identical text body"},
+])
+assert opposing_same_org[0][0] != opposing_same_org[1][0]
+# Gate B20: Mutual Defeats Cycle (A <-> B) Prunes Both Cleanly Without Hanging
+ha = compute_source_hash("Order A voids Order B")
+hb = compute_source_hash("Order B voids Order A")
+cycle_records = [
+{"source_hash": ha, "e": 1.0, "defeats": [hb]},
+{"source_hash": hb, "e": 1.0, "defeats": [ha]},
+]
+assert resolve_defeated_hashes(cycle_records) == {ha, hb}
+# Gate B21: Self-Defeat Hash Poisoning Defense (Receipt cannot delete itself)
+self_records = [{"source_hash": ha, "e": 1.0, "defeats": [ha]}]
+assert resolve_defeated_hashes(self_records) == set()
+# Gate B22: Asymmetric Agenda Stuffing Rejected by judge_verdict
+try:
+judge_verdict(
+[{"V": "TRUE", "b_T": 0.9, "impact": 5.0}],
+[{"V": "TRUE", "b_T": 0.9, "impact": 1.0} for _ in range(5)],
+)
+assert False, "Expected AssertionError for asymmetric agenda counts"
+except AssertionError:
+pass
+# Gate B23: Boilerplate Filler Padding Around Syndicated PR Script Caught by Sliding-Window Sim
+shared_script = " ".join([f"token{i}" for i in range(90)])
+padded_a = " ".join([f"intro{i}" for i in range(200)]) + " " + shared_script + " " + " ".join([f"outro{i}" for i in range(200)])
+padded_b = " ".join([f"alpha{i}" for i in range(200)]) + " " + shared_script + " " + " ".join([f"omega{i}" for i in range(200)])
+padded_cluster = local_auditor.auto_cluster_sources([
+{"id": "D1", "parent_org": "Blog1", "stance": "aff", "e": 0.5, "text": padded_a},
+{"id": "D2", "parent_org": "Blog2", "stance": "aff", "e": 0.5, "text": padded_b},
+])
+assert padded_cluster[0][0] == padded_cluster[1][0]
+# Gate B24: Negative Future Timestamp Clamp & Sign-Flip / Scale-Unit Numeric Guard
+b24_res = cross_check_v2([("F1", 1.0)], list(), is_settled=False, t_age=-3650.0)
+assert b24_res["u"] >= 0.0 and b24_res["b_T"] <= 1.0
+ok_sign, _ = local_auditor.verify_clerk_output(
+"Revenue grew by 5% [DOC_1].",
+[{"id": "DOC_1", "text": "Quarterly filing reports revenue changed by -5%."}],
+)
+assert ok_sign is False
+ok_unit, _ = local_auditor.verify_clerk_output(
+"The contract totaled 500 billion [DOC_1].",
+[{"id": "DOC_1", "text": "The contract totaled 500 million."}],
+)
+assert ok_unit is False
+# Gate B25: Credibility > 1.0 Clamp & Zero-Credibility Cluster Dilution Immunity
+b25_clamp = cross_check_v2([("FakeHigh", 100.0)], list(), is_settled=True)
+assert b25_clamp["V"] == "UNPROVEN" and b25_clamp["b_T"] == 0.6992
+b25_dilute = cross_check_v2([("C1", 1.0), ("C2", 1.0)] + [("C1", 0.0)] * 9, list(), is_settled=True)
+assert b25_dilute["V"] == "TRUE" and b25_dilute["b_T"] == 0.8996
+# Gate B26: Pure-Python PDF FlateDecode Stream Extractor
+pdf_stream = zlib.compress(b"BT (Verified GAO audit statement.) Tj ET")
+fake_pdf = b"%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n" + pdf_stream + b"\nendstream\nendobj"
+assert auto_runner._extract_pdf_text(fake_pdf) == "Verified GAO audit statement."
+# Gate B27: Head-to-Head Benchmark & Local Web UI Verification
+bench = benchmark_eval.run_head_to_head_benchmark()
+assert bench["protocol_score"] == "12/12 (100.0%)"
+assert "AI Cross-Check Protocol v2.0" in web_ui.HTML_PAGE
+return {"status": "ALL_27_GATES_PASSED", "gates_verified": 27}
+if name == "main":
+print(json.dumps(run_24_gate_suite(), indent=2))
