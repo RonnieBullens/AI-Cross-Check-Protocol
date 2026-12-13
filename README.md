@@ -72,13 +72,19 @@ python3 auto_runner.py "Did the bill pass with 218 signatures?" --docs ./primary
 python3 test_all.py
 ```
 
-### 3. Run the Core 6-Gate Calibration Suite Standalone
+### 3. Run the 12-Case Head-to-Head Baseline vs. Protocol Benchmark (100.0% vs. 8.3%)
+
+```bash
+python3 benchmark_eval.py
+```
+
+### 4. Run the Core 6-Gate Calibration Suite Standalone
 
 ```bash
 python3 cross_check.py
 ```
 
-### 4. Cross-Model Determinism Proof (Core 6-Gate Calibration)
+### 5. Cross-Model Determinism Proof (Core 6-Gate Calibration)
 
 Independently executed blind across frontier models with identical 4-decimal outputs:
 
@@ -99,6 +105,7 @@ Independently executed blind across frontier models with identical 4-decimal out
 * **`living_cell.py`** — Persistent SQLite verification graph (`LivingFactCell`) with exact-topic indexing, strict `e == 1.0` bonding, multi-hop grounded `defeats` closure with self-defeat protection, per-receipt polarity tracking, and SHA-256 deduplication.
 * **`local_auditor.py`** — Zero-dependency local LLM wrapper (Ollama / OpenAI-compatible endpoints) wired into `LivingFactCell`, featuring stance-isolated Jaccard + `zlib` NCD + sliding-window clustering, resilient JSON dual-pass scoring, and sentence-level `[DOC_X]` / signed-quantity hallucination verification.
 * **`auto_runner.py`** — End-to-end autonomous terminal CLI featuring pure-Python Okapi BM25 passage retrieval, HTML script/style stripping, exact hostname provenance verification, sentence-boundary verbatim quote locking, and plain-English answer synthesis.
+* **`benchmark_eval.py`** — 12-case head-to-head evaluation comparing unguarded LLM baseline behavior (`8.3%`) against deterministic `AI Cross-Check Protocol v2.0` rulings (`100.0%`).
 * **`test_all.py`** — Complete 24-gate automated regression and adversarial test suite (`B1–B24`) verified via GitHub Actions CI across Python `3.10`, `3.12`, and `3.14`.
 
 ---
