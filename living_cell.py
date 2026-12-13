@@ -17,26 +17,48 @@ def _normalize_topic(topic):
 
 def resolve_defeated_hashes(records):
     """
-    Computes multi-hop grounded defeat closure over primary (e == 1.0) records.
-    If Record C (e=1.0) defeats Record B, and Record B defeats Record A,
-    Record B is neutralized first so Record A is automatically reinstated.
+    Multi-hop grounded defeat closure (Dung-style grounded semantics).
+    - Self-attacks are ignored.
+    - Iteratively accepts unattacked primaries and removes everything they defeat.
+    - Anything not in the final grounded extension is defeated/pruned.
+    - Cycles (mutual defeat) → both pruned.
+    - Chain C defeats B defeats A → only B is pruned (A is reinstated).
     """
-    primary_records = [r for r in records if _clean_prob(r["e"]) == 1.0 and r.get("defeats")]
-    if not primary_records:
+    primaries = [r for r in records if _clean_prob(r.get("e", 0.0)) == 1.0]
+    if not primaries:
         return set()
 
-    defeated = set()
+    all_hashes = {r["source_hash"] for r in primaries}
+    # attacks[h] = set of hashes that h defeats (self-attacks stripped, outsiders ignored)
+    attacks = {}
+    for r in primaries:
+        h = r["source_hash"]
+        attacks[h] = {d for d in r.get("defeats", []) if d != h and d in all_hashes}
+
+    accepted = set()
+    remaining = set(all_hashes)
     changed = True
     while changed:
         changed = False
-        next_defeated = set()
-        for r in primary_records:
-            if r["source_hash"] not in defeated:
-                next_defeated.update(r["defeats"])
-        if next_defeated != defeated:
-            defeated = next_defeated
+        # Unattacked arguments inside the current remaining set
+        unattacked = {
+            h for h in remaining
+            if not any(h in attacks.get(ah, set()) for ah in remaining)
+        }
+        if not unattacked:
+            break
+        accepted.update(unattacked)
+        # Everything defeated by the newly accepted arguments
+        defeated_now = set()
+        for ah in unattacked:
+            defeated_now.update(attacks.get(ah, set()))
+        to_remove = unattacked | defeated_now
+        if to_remove & remaining:
+            remaining -= to_remove
             changed = True
-    return defeated
+
+    # Grounded extension = accepted; everything else is defeated
+    return all_hashes - accepted
 
 
 class LivingFactCell:
