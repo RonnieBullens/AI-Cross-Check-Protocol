@@ -28,10 +28,11 @@ def compression_sim(text_a, text_b):
     ncd = (zab - min(za, zb)) / max(1, max(za, zb))
     return max(0.0, min(1.0, 1.0 - ncd))
 
-def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.65):
+def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15):
     """
     Groups same-stance sources by shared parent_org, >=70% Jaccard overlap,
-    or >=65% compression pattern similarity into single 1/|C| clusters.
+    or >=15% compression pattern similarity into single 1/|C| clusters.
+    (Lower NCD threshold catches long unique padding around a shared core script.)
     """
     clusters_by_stance = {"aff": [], "ref": []}
     tagged = []
