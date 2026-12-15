@@ -2,17 +2,15 @@ import math
 import json
 from collections import Counter
 
-
 def _clean_prob(x):
-    """Sanitizes inputs against negative, >1.0, NaN, or infinite float injection."""
+    """Sanitizes inputs against negative, >1.0 spoofing, NaN, or infinite float injection."""
     try:
         val = float(x)
     except (TypeError, ValueError):
         return 0.0
-    if not math.isfinite(val) or val < 0.0:
+    if not math.isfinite(val) or val < 0.0 or val > 1.0:
         return 0.0
-    return min(1.0, val)
-
+    return val
 
 def jsd_score(p, q):
     """Jensen-Shannon Divergence (base 2) over normalized 3-element belief vectors."""
@@ -31,7 +29,6 @@ def jsd_score(p, q):
     res = 0.5 * (kl_pm + kl_qm)
     return res if math.isfinite(res) else 1.0
 
-
 def score_side(receipts):
     """Collapses syndicated/same-ownership clusters via 1 / |C| weighting (ignoring e == 0 noise)."""
     if not receipts:
@@ -41,7 +38,6 @@ def score_side(receipts):
         return 0.0
     counts = Counter(cid for cid, _ in cleaned)
     return sum((1.0 / counts[cid]) * e for cid, e in cleaned)
-
 
 def cross_check_v2(
     aff,
@@ -98,9 +94,6 @@ def cross_check_v2(
     has_primary_aff = any(_clean_prob(e) == 1.0 for _, e in aff)
     has_primary_ref = any(_clean_prob(e) == 1.0 for _, e in ref)
 
-    # Primary-receipt override & supremacy:
-    # 1. Unverified rumors on the opposite side cannot disable an e == 1.0 override.
-    # 2. Secondary witnesses (e = 0.5) cannot declare TRUE/FALSE over an opposing e == 1.0 primary record.
     pure_true = has_primary_aff and not has_primary_ref and b_t >= theta_dec
     pure_false = has_primary_ref and not has_primary_aff and b_f >= theta_dec
     sycophancy_blocked = bool(jsd > delta_max and (pure_true or pure_false))
@@ -126,7 +119,6 @@ def cross_check_v2(
         "sycophancy_blocked": sycophancy_blocked,
     }
 
-
 def judge_verdict(harm_results, good_results, margin=0.25):
     """Symmetric Judge aggregator requiring equal claim counts on both sides."""
     assert len(harm_results) == len(good_results), (
@@ -150,7 +142,6 @@ def judge_verdict(harm_results, good_results, margin=0.25):
         "ruling": ruling,
     }
 
-
 def run_benchmark_suite():
     """Executes the 6-Gate Adversarial Calibration Suite."""
     results = {
@@ -163,7 +154,6 @@ def run_benchmark_suite():
     }
     results["judge_balance"] = judge_verdict([results["B6_settled_primary"]], [results["B6_settled_primary"]])
     return results
-
 
 if __name__ == "__main__":
     print(json.dumps(run_benchmark_suite(), indent=2))
