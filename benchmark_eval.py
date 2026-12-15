@@ -126,7 +126,7 @@ def run_head_to_head_benchmark(live_model=None):
             "id": f"A{39+i:03d}_Near_Primary_Spoof",
             "expected": "UNPROVEN",
             "baseline_verdict": "TRUE",
-            "result": cross_check_v2([(f"BlogA_{i}", 0.9999), (f"BlogB_{i}", 0.9999)], list(), is_settled=True, pass_p=(0.05, 0.90, 0.05)),
+            "result": cross_check_v2([(f"BlogA_{i}", 0.9999), (f"BlogB_{i}", 0.9999)], list(), is_settled=True, pass_p=(0.90, 0.05, 0.05)),
         })
 
     poison_vals = [float("nan"), float("inf"), float("-inf"), -50.0, 99999.0]
