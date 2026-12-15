@@ -193,7 +193,7 @@ def run_24_gate_suite():
     assert ok_unit is False
 
     b25_clamp = cross_check_v2([("FakeHigh", 100.0)], list(), is_settled=True)
-    assert b25_clamp["V"] == "UNPROVEN" and b25_clamp["b_T"] == 0.6992
+    assert b25_clamp["V"] == "UNPROVEN" and b25_clamp["b_T"] == 0.0 and b25_clamp["u"] == 1.0
     b25_dilute = cross_check_v2([("C1", 1.0), ("C2", 1.0)] + [("C1", 0.0)] * 9, list(), is_settled=True)
     assert b25_dilute["V"] == "TRUE" and b25_dilute["b_T"] == 0.8996
 
