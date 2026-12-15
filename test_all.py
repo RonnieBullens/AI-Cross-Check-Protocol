@@ -202,13 +202,14 @@ def run_24_gate_suite():
     assert auto_runner._extract_pdf_text(fake_pdf) == "Verified GAO audit statement."
 
     bench = benchmark_eval.run_head_to_head_benchmark()
-    assert bench["protocol_score"] == "120/120 (100.0%)"
+    assert bench["protocol_score"] == "500/500 (100.0%)"
+    assert bench["domains_tested"] == 10
     assert "AI Cross-Check Protocol v2.0" in web_ui.HTML_PAGE
 
     swarm_res = cross_check_v2([("W" + str(i), 0.5) for i in range(10)], [("Supreme_Court", 1.0)], is_settled=True)
     assert swarm_res["V"] == "CONTESTED"
 
-    return {"status": "ALL_28_GATES_PASSED", "gates_verified": 28}
+    return {"status": "ALL_28_GATES_PASSED", "gates_verified": 28, "benchmark_score": bench["protocol_score"]}
 
 if __name__ == "__main__":
     print(json.dumps(run_24_gate_suite(), indent=2))
