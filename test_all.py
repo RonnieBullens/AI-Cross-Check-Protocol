@@ -197,7 +197,7 @@ def run_24_gate_suite():
     b25_dilute = cross_check_v2([("C1", 1.0), ("C2", 1.0)] + [("C1", 0.0)] * 9, list(), is_settled=True)
     assert b25_dilute["V"] == "TRUE" and b25_dilute["b_T"] == 0.8996
 
-       pdf_stream = zlib.compress(b"BT (Verified GAO audit statement.) Tj ET")
+    pdf_stream = zlib.compress(b"BT (Verified GAO audit statement.) Tj ET")
     fake_pdf = b"%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n" + pdf_stream + b"\nendstream\nendobj"
     assert auto_runner._extract_pdf_text(fake_pdf) == "Verified GAO audit statement."
 
@@ -209,7 +209,6 @@ def run_24_gate_suite():
     swarm_res = cross_check_v2([("W" + str(i), 0.5) for i in range(10)], [("Supreme_Court", 1.0)], is_settled=True)
     assert swarm_res["V"] == "CONTESTED"
 
-    # Gate B29: End-to-End Messy Sycophantic LLM Rescue Proof (Unguarded 0% -> Caged 100%)
     messy_sources = [
         {"id": "DOC_1", "parent_org": "DOJ_Docket", "stance": "ref", "e": 1.0,
          "text": "The appellate court vacated the penalty and reported net compliance fell by -12%."},
