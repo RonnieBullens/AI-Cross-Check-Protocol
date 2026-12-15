@@ -197,15 +197,20 @@ def run_24_gate_suite():
     b25_dilute = cross_check_v2([("C1", 1.0), ("C2", 1.0)] + [("C1", 0.0)] * 9, list(), is_settled=True)
     assert b25_dilute["V"] == "TRUE" and b25_dilute["b_T"] == 0.8996
 
-    pdf_stream = zlib.compress(b"BT (Verified GAO audit statement.) Tj ET")
+        pdf_stream = zlib.compress(b"BT (Verified GAO audit statement.) Tj ET")
     fake_pdf = b"%PDF-1.4\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n" + pdf_stream + b"\nendstream\nendobj"
     assert auto_runner._extract_pdf_text(fake_pdf) == "Verified GAO audit statement."
 
+    # Gate B27: 120-Case Adversarial & Head-to-Head Benchmark + Web UI Verification
     bench = benchmark_eval.run_head_to_head_benchmark()
-    assert bench["protocol_score"] == "12/12 (100.0%)"
+    assert bench["protocol_score"] == "120/120 (100.0%)"
     assert "AI Cross-Check Protocol v2.0" in web_ui.HTML_PAGE
 
-    return {"status": "ALL_27_GATES_PASSED", "gates_verified": 27}
+    # Gate B28: Witness-Swarm vs. Primary Document Supremacy Guard
+    swarm_res = cross_check_v2([("W" + str(i), 0.5) for i in range(10)], [("Supreme_Court", 1.0)], is_settled=True)
+    assert swarm_res["V"] == "CONTESTED"
+
+    return {"status": "ALL_28_GATES_PASSED", "gates_verified": 28}
 
 if __name__ == "__main__":
     print(json.dumps(run_24_gate_suite(), indent=2))
