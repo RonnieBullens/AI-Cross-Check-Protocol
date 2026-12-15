@@ -9,10 +9,10 @@ When 10 outlets owned by the same conglomerate repeat or synonym-spin one PR scr
 ## Core Architecture (6 Rules)
 
 1. **Kill Echo Chambers (`1 / |C|` Stance-Isolated Dual-Metric Clustering):** Outlets sharing parent ownership, funding, ≥70% word-level Jaccard overlap, ≥65% `zlib` Normalized Compression Similarity (`1 - NCD`), or matching 80-word syndicated script slices are grouped within each stance (`aff` / `ref`) under one `cluster_id` and weighted by `1 / |C|` (ignoring `e = 0.0` noise). Ten outlets repeating, synonym-spinning, or boilerplate-padding one script equal `1.0` signal, never `10.0`.
-2. **Demand Primary Receipts & Resolve Multi-Hop Defeats (`e` & `defeats`):** Primary records (court filings, SEC/DOJ/USDA/Fed/World Bank data, statutes, declassified archives) score `1.0`. Corroborated named witnesses score `0.5`. Rumors, op-eds, and unverified hearsay score `0.0`. Verified primary receipts (`e = 1.0`) carrying a directed `defeats` link resolve via fixed-point grounded closure prior to summation—so repealed laws are pruned and reinstated laws are restored cleanly. If `S_tot = 0`, the engine halts at `UNPROVEN`.
+2. **Demand Primary Receipts, Primary Supremacy & Multi-Hop Defeats (`e` & `defeats`):** Primary records (court filings, SEC/DOJ/USDA/Fed/World Bank data, statutes, declassified archives) score `1.0`. Corroborated named witnesses score `0.5`. Rumors, op-eds, and unverified hearsay score `0.0`. Secondary witnesses (`e = 0.5`) cannot declare `TRUE`/`FALSE` over an opposing `e = 1.0` primary record, and verified primary receipts (`e = 1.0`) carrying a directed `defeats` link resolve via fixed-point grounded closure prior to summation. If `S_tot = 0`, the engine halts at `UNPROVEN`.
 3. **Protect Settled History (`is_settled`):** One source alone cannot reach decision certainty (`κ = 0.8`). Ongoing claims decay gradually (`τ = 365` days), while closed historical archives (`is_settled = True`) never expire.
 4. **Catch AI Sycophancy & Enforce Primary Overrides (`JSD ≤ 0.10`):** Evaluates evidence under both Affirmative (`P`) and Refutation (`Q`) framings against the primary-evidence vector `E = (b_F, b_T, u)`. If framing drift exceeds `0.10`, the verdict halts at `UNPROVEN`, unless uncontradicted primary documents (`e = 1.0`, with no `e = 1.0` primary counter-receipt) already clear `0.75`, in which case hard receipts overrule AI bias and flag `sycophancy_blocked = True`.
-5. **Autonomous Substring-Locked Reading (`auto_runner.py`):** Users ask a plain-English question and point to a folder of raw files or URLs. A pure-Python Okapi BM25 sliding-window retriever extracts the top passages from long documents, the local LLM extracts candidate quotes, and a deterministic sentence-boundary substring lock discards any quote that does not appear verbatim in the source before translating the verdict into plain English.
+5. **Autonomous Substring-Locked Reading (`auto_runner.py`):** Users ask a plain-English question and point to a folder of raw files (`.txt`, `.md`, `.json`, `.csv`, `.html`, `.pdf`), explicit URLs, or `--auto-search`. A pure-Python Okapi BM25 sliding-window retriever extracts the top passages from long documents, the local LLM extracts candidate quotes, and a deterministic sentence-boundary substring lock discards any quote that does not appear verbatim in the source before translating the verdict into plain English.
 6. **Symmetric Judge-and-Jury Verdicts:** Every single claim lands in `TRUE`, `FALSE`, `PARTIAL`, `CONTESTED`, or `UNPROVEN`. Multi-claim debates pass through `judge_verdict()`, which enforces equal claim counts (`|H| = |G|`) weighted by real-world impact (`1.0–5.0`).
 
 ---
@@ -66,25 +66,31 @@ from auto_runner import ask_protocol
 python3 auto_runner.py "Did the bill pass with 218 signatures?" --docs ./primary --topic house_rules
 ```
 
-### 2. Run the Full 24-Gate Adversarial & Determinism Suite (Zero Dependencies)
+### 2. Launch the Local Browser UI (Zero Dependencies)
+
+```bash
+python3 web_ui.py --port 8080
+```
+
+### 3. Run the Full 29-Gate Adversarial & Determinism Suite (Zero Dependencies)
 
 ```bash
 python3 test_all.py
 ```
 
-### 3. Run the 12-Case Head-to-Head Baseline vs. Protocol Benchmark (100.0% vs. 8.3%)
+### 4. Run the 500-Case Multi-Domain Adversarial Benchmark (100.0% vs. 0.0%)
 
 ```bash
 python3 benchmark_eval.py
 ```
 
-### 4. Run the Core 6-Gate Calibration Suite Standalone
+### 5. Run the Core 6-Gate Calibration Suite Standalone
 
 ```bash
 python3 cross_check.py
 ```
 
-### 5. Cross-Model Determinism Proof (Core 6-Gate Calibration)
+### 6. Cross-Model Determinism Proof (Core 6-Gate Calibration)
 
 Independently executed blind across frontier models with identical 4-decimal outputs:
 
@@ -101,12 +107,14 @@ Independently executed blind across frontier models with identical 4-decimal out
 
 ## Files Included
 
-* **`cross_check.py`** — Pure Python verification engine (`cross_check_v2` + `judge_verdict` + CLI 6-gate benchmark suite) with `[0.0, 1.0]` probability clamping and zero-credibility noise isolation.
+* **`SYSTEM_PROMPT.md`** — Frontier LLM Execution Contract enforcing the 6 protocol rules (`e` provenance caps, `1/|C|` clustering, `D*` defeat closure, Subjective Logic math, `JSD ≤ 0.10` sycophancy gate, and `Φ_T / Φ_F` primary overrides) in chat/social threads.
+* **`cross_check.py`** — Pure Python verification engine (`cross_check_v2` + `judge_verdict` + CLI 6-gate benchmark suite) with strict `[0.0, 1.0]` probability validation, zero-credibility noise isolation, and Primary Document Supremacy over secondary witness swarms.
 * **`living_cell.py`** — Persistent SQLite verification graph (`LivingFactCell`) with exact-topic indexing, strict `e == 1.0` bonding, multi-hop grounded `defeats` closure with self-defeat protection, per-receipt polarity tracking, and SHA-256 deduplication.
-* **`local_auditor.py`** — Zero-dependency local LLM wrapper (Ollama / OpenAI-compatible endpoints) wired into `LivingFactCell`, featuring stance-isolated Jaccard + `zlib` NCD + sliding-window clustering, resilient JSON dual-pass scoring, and sentence-level `[DOC_X]` / signed-quantity hallucination verification.
-* **`auto_runner.py`** — End-to-end autonomous terminal CLI featuring pure-Python Okapi BM25 passage retrieval, HTML script/style stripping, exact hostname provenance verification, sentence-boundary verbatim quote locking, and plain-English answer synthesis.
-* **`benchmark_eval.py`** — 12-case head-to-head evaluation comparing unguarded LLM baseline behavior (`8.3%`) against deterministic `AI Cross-Check Protocol v2.0` rulings (`100.0%`).
-* **`test_all.py`** — Complete 24-gate automated regression and adversarial test suite (`B1–B24`) verified via GitHub Actions CI across Python `3.10`, `3.12`, and `3.14`.
+* **`local_auditor.py`** — Zero-dependency local LLM wrapper (Ollama / OpenAI-compatible endpoints) wired into `LivingFactCell`, featuring stance-isolated Jaccard + `zlib` NCD + sliding-window clustering, resilient JSON dual-pass scoring, and sentence-level `[DOC_X]` / signed-quantity (`+`/`-` & scale-unit) hallucination verification.
+* **`auto_runner.py`** — End-to-end autonomous terminal CLI featuring pure-Python Okapi BM25 passage retrieval, `zlib` `.pdf` text extraction, HTML script/style stripping, exact hostname provenance verification, `--auto-search` receipt discovery, sentence-boundary verbatim quote locking, and plain-English answer synthesis.
+* **`web_ui.py`** — Zero-dependency local HTTP browser UI (`http.server`) for running interactive claim audits and inspecting receipts visually.
+* **`benchmark_eval.py`** — 500-case multi-domain adversarial evaluation across 10 failure domains comparing unguarded LLM baseline behavior (`0.0%`) against deterministic `AI Cross-Check Protocol v2.0` rulings (`100.0%`).
+* **`test_all.py`** — Complete 29-gate automated regression, adversarial, and end-to-end LLM rescue test suite (`B1–B29`) verified via GitHub Actions CI across Python `3.10`, `3.12`, and `3.14`.
 
 ---
 
