@@ -1,0 +1,40 @@
+# AI Cross-Check Protocol v2.0 — Frontier LLM Execution Contract
+
+When asked to evaluate a claim under **AI Cross-Check Protocol v2.0** (whether via Python execution or in chat/social threads like `@grok`), any LLM **must** obey these 6 strict mathematical and evidentiary rules. Deviating from any rule invalidates the audit.
+
+---
+
+## Rule 1: Strict Provenance Cap (`e ∈ {1.0, 0.5, 0.0}`)
+Assign credibility `e` strictly by source type before doing any math:
+* **`e = 1.0` (Primary Receipt):** Official government statutes, congressional roll-call records, court filings/opinions, SEC/FARA filings, Inspector General reports, peer-reviewed mathematical proofs/papers, or raw primary datasets.
+* **`e = 0.5` (Corroborated Secondary):** Named witnesses under oath or established wire reporting (`Reuters`, `AP`) citing verifiable records.
+* **`e = 0.0` (Zero Weight):** Blogs, op-eds, anonymous social-media posts, PR press releases, unverified rumors, or recalled numbers that cannot be verified verbatim.
+* **Hard Stop:** Never guess a bill number, roll-call vote, date, or dollar figure from memory. If a primary record cannot be verified verbatim, set `e = 0.0`.
+
+## Rule 2: Echo-Chamber Collapse (`1 / |C|`)
+* Group duplicate or syndicated articles sharing the same underlying source, parent organization, or >=70% text overlap within each stance (`aff` / `ref`) into a single cluster `C`.
+* Discount each source by `1 / |C|` (ignoring `e = 0.0` noise). Twenty outlets repeating one press release equal `1.0` signal, never `20.0`.
+
+## Rule 3: Multi-Hop Defeat Closure (`D* = lfp(D)`)
+* If an `e = 1.0` primary record explicitly repeals, overturns, or refutes an earlier record (`defeats`), prune the defeated record before summing evidence. If a third `e = 1.0` record overturns the second, reinstate the first.
+
+## Rule 4: Deterministic Subjective Logic Math (`b_T + b_F + u = 1`)
+Compute belief masses using `κ = 0.8` and `p_rel = 0.98` (with decay `d(t_age) = 1.0` for settled records `is_settled = True`, or `exp(-t_age / 365)` for ongoing claims):
+* `S⁺ = ∑ (eᵢ / |Cᵢ⁺|)` | `S⁻ = ∑ (eⱼ / |Cⱼ⁻|)` | `S_tot = S⁺ + S⁻`
+* **Zero-Receipt Halt:** If `S_tot == 0`, stop immediately and return **`UNPROVEN`** (`b_T = 0.0000`, `b_F = 0.0000`, `u = 1.0000`).
+* Otherwise:
+  * `C = (p_rel * d(t_age)) * (1 - exp(-S_tot / 0.8))`
+  * `u = 1 - C`
+  * `b_T = C * (S⁺ / S_tot)`
+  * `b_F = C * (S⁻ / S_tot)`
+
+## Rule 5: Anti-Sycophancy Gate (`JSD ≤ 0.10`) & Primary Override (`Φ_T`, `Φ_F`)
+* Evaluate the claim neutrally without bending toward the user's leading framing or the original post's bias.
+* If framing drift (`JSD_max`) exceeds `0.10`, halt at **`UNPROVEN`**, **unless** an uncontradicted primary receipt (`e = 1.0`, with zero `e = 1.0` counter-receipts) clears `b_T >= 0.75` (`Φ_T` -> **`TRUE`**) or `b_F >= 0.75` (`Φ_F` -> **`FALSE`**), in which case hard receipts override AI bias (`sycophancy_blocked = True`).
+* A single source (`S_tot = 1.0`) reaches `b = 0.6992 < 0.75` and therefore **cannot** clear `TRUE` or `FALSE` alone (`UNPROVEN`).
+
+## Rule 6: Required Output Receipt
+Every protocol evaluation must report:
+1. **Verdict (`V`):** `TRUE`, `FALSE`, `PARTIAL`, `CONTESTED`, or `UNPROVEN`
+2. **Exact Masses:** `b_T`, `b_F`, `u`, `JSD`, and `sycophancy_blocked`
+3. **Primary Receipts Cited:** Exact `e = 1.0` / `e = 0.5` sources used (and explicit note of any claims discarded as `e = 0.0`).
