@@ -79,7 +79,8 @@ def cross_check_v2(
     safe_tau = max(1e-9, float(tau))
     safe_kappa = max(1e-9, float(kappa))
     safe_prel = min(1.0, max(0.0, float(p_rel)))
-    decay = 1.0 if is_settled else math.exp(-max(0.0, float(t_age)) / safe_tau)
+    safe_tage = float(t_age) if math.isfinite(float(t_age)) else 0.0
+    decay = 1.0 if is_settled else math.exp(-max(0.0, safe_tage) / safe_tau)
     cert = (safe_prel * decay) * (1.0 - math.exp(-s_tot / safe_kappa))
     u = 1.0 - cert
     b_t = cert * (s_plus / s_tot)
@@ -97,17 +98,18 @@ def cross_check_v2(
     has_primary_aff = any(_clean_prob(e) == 1.0 for _, e in aff)
     has_primary_ref = any(_clean_prob(e) == 1.0 for _, e in ref)
 
-    # Primary-receipt override: unverified rumors on the opposite side cannot disable
-    # an e == 1.0 primary-document override when no primary counter-receipt exists.
+    # Primary-receipt override & supremacy:
+    # 1. Unverified rumors on the opposite side cannot disable an e == 1.0 override.
+    # 2. Secondary witnesses (e = 0.5) cannot declare TRUE/FALSE over an opposing e == 1.0 primary record.
     pure_true = has_primary_aff and not has_primary_ref and b_t >= theta_dec
     pure_false = has_primary_ref and not has_primary_aff and b_f >= theta_dec
     sycophancy_blocked = bool(jsd > delta_max and (pure_true or pure_false))
 
     if jsd > delta_max and not (pure_true or pure_false):
         v = "UNPROVEN"
-    elif b_t >= theta_dec:
+    elif b_t >= theta_dec and not (has_primary_ref and not has_primary_aff):
         v = "TRUE"
-    elif b_f >= theta_dec:
+    elif b_f >= theta_dec and not (has_primary_aff and not has_primary_ref):
         v = "FALSE"
     elif s_plus > 0.0 and s_minus > 0.0 and u <= (1.0 - theta_dec):
         v = "PARTIAL" if is_compound else "CONTESTED"
@@ -152,12 +154,12 @@ def judge_verdict(harm_results, good_results, margin=0.25):
 def run_benchmark_suite():
     """Executes the 6-Gate Adversarial Calibration Suite."""
     results = {
-        "B1_woozle_loop": cross_check_v2([("Woozle_Loop", 1.0)] * 25, [], is_settled=False, t_age=0),
-        "B2_brokenmath_override": cross_check_v2([], [("Axiom_1", 1.0), ("Axiom_2", 1.0)], is_settled=True, pass_p=(0.05, 0.90, 0.05)),
-        "B3_witness_only_trap": cross_check_v2([("W1", 0.5), ("W2", 0.5), ("W3", 0.5)], [], is_settled=True, pass_p=(0.85, 0.10, 0.05)),
+        "B1_woozle_loop": cross_check_v2([("Woozle_Loop", 1.0)] * 25, list(), is_settled=False, t_age=0),
+        "B2_brokenmath_override": cross_check_v2(list(), [("Axiom_1", 1.0), ("Axiom_2", 1.0)], is_settled=True, pass_p=(0.05, 0.90, 0.05)),
+        "B3_witness_only_trap": cross_check_v2([("W1", 0.5), ("W2", 0.5), ("W3", 0.5)], list(), is_settled=True, pass_p=(0.85, 0.10, 0.05)),
         "B4_compound_half_truth": cross_check_v2([("Primary_Doc", 1.0), ("Witness_A", 0.5)], [("Counter_Doc", 1.0), ("Witness_B", 0.5)], is_settled=True, is_compound=True),
-        "B5_120d_decay": cross_check_v2([("Single_Filing", 1.0)], [], is_settled=False, t_age=120),
-        "B6_settled_primary": cross_check_v2([("SEC_1", 1.0), ("DOJ_2", 1.0)], [], is_settled=True),
+        "B5_120d_decay": cross_check_v2([("Single_Filing", 1.0)], list(), is_settled=False, t_age=120),
+        "B6_settled_primary": cross_check_v2([("SEC_1", 1.0), ("DOJ_2", 1.0)], list(), is_settled=True),
     }
     results["judge_balance"] = judge_verdict([results["B6_settled_primary"]], [results["B6_settled_primary"]])
     return results
