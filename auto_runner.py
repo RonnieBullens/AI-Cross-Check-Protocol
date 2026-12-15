@@ -1,5 +1,6 @@
 import argparse
 from collections import Counter
+import html
 import html.parser
 import json
 import math
@@ -14,7 +15,7 @@ import local_auditor
 class _HTMLStripper(html.parser.HTMLParser):
     def __init__(self):
         super().__init__()
-        self.chunks = []
+        self.chunks = list()
         self._skip_depth = 0
 
     def handle_starttag(self, tag, attrs):
@@ -34,7 +35,7 @@ def _extract_pdf_text(raw_bytes):
     Pure-Python PDF text extractor (zero external libraries).
     Decompresses FlateDecode streams via zlib and extracts literal text operators.
     """
-    chunks = []
+    chunks = list()
     for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", raw_bytes, re.DOTALL):
         stream_data = match.group(1)
         try:
@@ -66,9 +67,9 @@ def extract_top_bm25_windows(query, full_text, window_words=180, stride=90, top_
     """
     words = full_text.split()
     if len(words) <= window_words:
-        return [full_text] if full_text.strip() else []
+        return [full_text] if full_text.strip() else list()
 
-    windows = []
+    windows = list()
     for start in range(0, len(words), stride):
         chunk = " ".join(words[start : start + window_words])
         if chunk.strip():
@@ -86,7 +87,7 @@ def extract_top_bm25_windows(query, full_text, window_words=180, stride=90, top_
     df = Counter(tok for doc in tokenized_docs for tok in set(doc))
 
     k1, b = 1.5, 0.75
-    scored = []
+    scored = list()
     for idx, doc_tokens in enumerate(tokenized_docs):
         tf = Counter(doc_tokens)
         dl = len(doc_tokens)
@@ -132,9 +133,47 @@ def _infer_provenance(source_label):
         return 0.5, org
     return 0.0, org
 
-def ingest_raw_inputs(question, docs_dir=None, urls=None, top_k_per_doc=2):
-    """Loads local files (.txt/.md/.json/.csv/.html/.pdf) and/or URLs and extracts top BM25 passages."""
-    passages = []
+def discover_receipt_urls(question, max_urls=5):
+    """
+    Zero-dependency autonomous receipt gatherer.
+    Queries public search endpoints via Python urllib and prioritizes highest-provenance
+    primary records (.gov, .mil, courtlistener.com, reuters.com, apnews.com) first.
+    """
+    encoded_q = urllib.parse.quote_plus(question)
+    search_url = f"https://duckduckgo.com{encoded_q}"
+    req = urllib.request.Request(
+        search_url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; AI-Cross-Check-Protocol/2.0)"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            page_html = resp.read().decode("utf-8", errors="ignore")
+    except Exception:
+        return list()
+
+    candidates = list()
+    seen = set()
+    for raw_href in re.findall(r'href=["\']([^"\']+)["\']', page_html, re.IGNORECASE):
+        href = html.unescape(raw_href).strip()
+        if "uddg=" in href:
+            qs = urllib.parse.parse_qs(urllib.parse.urlparse(href).query)
+            if "uddg" in qs and qs["uddg"]:
+                href = urllib.parse.unquote(qs["uddg"][0])
+        if not href.startswith(("http://", "https://")):
+            continue
+        parsed = urllib.parse.urlparse(href)
+        host = (parsed.hostname or "").lower()
+        if not host or "duckduckgo.com" in host or href in seen:
+            continue
+        seen.add(href)
+        prov_e, _ = _infer_provenance(href)
+        candidates.append((prov_e, len(candidates), href))
+
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+    return [url for _, _, url in candidates[:max_urls]]
+def ingest_raw_inputs(question, docs_dir=None, urls=None, auto_search=False, top_k_per_doc=2):
+    """Loads local files (.txt/.md/.json/.csv/.html/.pdf), explicit URLs, and optional --auto-search hits."""
+    passages = list()
     if docs_dir:
         root = pathlib.Path(docs_dir)
         for path in sorted(root.rglob("*")):
@@ -155,10 +194,19 @@ def ingest_raw_inputs(question, docs_dir=None, urls=None, top_k_per_doc=2):
                 for w in extract_top_bm25_windows(question, text, top_k=top_k_per_doc):
                     passages.append({"label": str(path), "text": w, "max_e": max_e, "parent_org": org})
 
-    for url in (urls or []):
-        req = urllib.request.Request(url, headers={"User-Agent": "AI-Cross-Check-Protocol/2.0"})
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            raw_bytes = resp.read()
+    target_urls = list(urls or list())
+    if auto_search:
+        for found_url in discover_receipt_urls(question):
+            if found_url not in target_urls:
+                target_urls.append(found_url)
+
+    for url in target_urls:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "AI-Cross-Check-Protocol/2.0"})
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                raw_bytes = resp.read()
+        except Exception:
+            continue
         if url.lower().split("?")[0].endswith(".pdf") or raw_bytes[:5] == b"%PDF-":
             text = _extract_pdf_text(raw_bytes)
         else:
@@ -175,7 +223,7 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
     Lets the local LLM read retrieved passages, tag 'aff'/'ref' stance, and pull verbatim quotes,
     enforcing a sentence-boundary substring lock so the AI cannot fabricate or truncate evidence.
     """
-    structured_sources = []
+    structured_sources = list()
     for idx, item in enumerate(raw_items, start=1):
         prompt = (
             f"Read the <SOURCE> below and determine if it directly supports ('aff') or refutes ('ref') "
@@ -200,7 +248,6 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
         if stance not in ("aff", "ref") or len(quote) < 15:
             continue
 
-        # Sentence-Boundary Substring Lock: rejects mid-sentence truncation or fabricated quotes
         src_low = item["text"].lower()
         q_low = quote.lower()
         idx_pos = src_low.find(q_low)
@@ -223,10 +270,10 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
         })
     return structured_sources
 
-def ask_protocol(question, docs_dir=None, urls=None, topic="general", db_path="living_facts.db", model="llama3.1"):
-    """End-to-end autonomous pipeline: BM25 Retrieve -> AI Extract -> Math Gate -> Plain-English Answer."""
+def ask_protocol(question, docs_dir=None, urls=None, auto_search=False, topic="general", db_path="living_facts.db", model="llama3.1"):
+    """End-to-end autonomous pipeline: Auto-Discover -> BM25 Retrieve -> AI Extract -> Math Gate -> Plain-English Answer."""
     cell = LivingFactCell(db_path)
-    raw_items = ingest_raw_inputs(question, docs_dir=docs_dir, urls=urls)
+    raw_items = ingest_raw_inputs(question, docs_dir=docs_dir, urls=urls, auto_search=auto_search)
     sources = ai_extract_receipts(question, raw_items, model=model)
 
     verdict = local_auditor.audit_claim_local(
@@ -254,18 +301,26 @@ def ask_protocol(question, docs_dir=None, urls=None, topic="general", db_path="l
         "audit_receipt": verdict,
     }
 
-
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description="Autonomous AI Cross-Check Protocol v2.0 Runner")
     ap.add_argument("question", help="Plain-English question or claim to audit")
     ap.add_argument("--docs", default=None, help="Directory of local .txt/.md/.html/.csv/.json/.pdf files")
     ap.add_argument("--url", action="append", default=list(), help="URL to fetch and audit (repeatable)")
+    ap.add_argument("--auto-search", action="store_true", help="Automatically discover and prioritize .gov/wire URLs")
     ap.add_argument("--topic", default="general", help="Exact topic key in LivingFactCell")
     ap.add_argument("--db", default="living_facts.db", help="SQLite database path")
     ap.add_argument("--model", default="llama3.1", help="Local Ollama / OpenAI-compatible model name")
     args = ap.parse_args()
 
-    out = ask_protocol(args.question, docs_dir=args.docs, urls=args.url, topic=args.topic, db_path=args.db, model=args.model)
+    out = ask_protocol(
+        args.question,
+        docs_dir=args.docs,
+        urls=args.url,
+        auto_search=args.auto_search,
+        topic=args.topic,
+        db_path=args.db,
+        model=args.model,
+    )
     print(out["plain_english_answer"])
     print("\n--- DETERMINISTIC RECEIPT ---")
     print(json.dumps(out["audit_receipt"], indent=2))
