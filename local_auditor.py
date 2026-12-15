@@ -34,8 +34,8 @@ def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15):
     or >=15% compression pattern similarity into single 1/|C| clusters.
     (Lower NCD threshold catches long unique padding around a shared core script.)
     """
-    clusters_by_stance = {"aff": [], "ref": []}
-    tagged = []
+    clusters_by_stance = {"aff": list(), "ref": list()}
+    tagged = list()
     seen_hashes = set()
 
     for src in sources:
@@ -68,19 +68,17 @@ def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15):
             src["id"],
             src["text"],
             h,
-            list(src.get("defeats", [])),
+            list(src.get("defeats", list())),
         ))
     return tagged
 
 def _extract_numbers(text):
     """
     Extracts signed numbers and optional following magnitude words.
-    Captures '500', '500 million', '500 billion', '-5%', '5 percent', etc.
-    so unit/sign mismatches are rejected.
+    Uses (?<!\w)[+-]?\d+ so leading '+' or '-' signs after spaces are preserved.
     """
     no_commas = re.sub(r"(?<=\d),(?=\d)", "", text)
-    # Optional sign + number + optional magnitude word / percent
-    pattern = r"[+-]?\b\d+(?:\.\d+)?\b(?:\s*(?:million|billion|trillion|thousand|percent|%))?"
+    pattern = r"(?<!\w)[+-]?\d+(?:\.\d+)?(?:\s*(?:million|billion|trillion|thousand|percent|%))?"
     return set(re.findall(pattern, no_commas, re.IGNORECASE))
 
 def verify_clerk_output(response_text, allowed_docs):
@@ -114,7 +112,6 @@ def verify_clerk_output(response_text, allowed_docs):
     if hallucinated_nums:
         return False, f"Unverified numbers detected: {hallucinated_nums}"
     return True, "VERIFIED"
-
 def _parse_belief_json(raw_text):
     """Safely extracts a (p_false, p_true, p_uncertain) tuple from local LLM output."""
     try:
@@ -215,27 +212,40 @@ def audit_claim_local(
     verdict["defeated_sources_pruned"] = len(defeated_hashes)
     verdict["bonded_molecules_recalled"] = bonded_recalled
 
-    if auto_bond and fact_cell is not None and topic and verdict["V"] == "TRUE":
-        bond_payload = [
-            {"cluster_id": cid, "e": e, "side": stance, "text": text, "defeats": defeats}
-            for cid, e, stance, _, text, _, defeats in active_clustered
-        ]
-        fact_cell.bond_molecule(topic, claim, bond_payload, is_settled=is_settled)
-
-    if verdict["V"] == "UNPROVEN":
+    if verdict["V"] == "UNPROVEN" or not active_clustered:
         verdict["summary"] = (
-            f"Verdict: UNPROVEN (b_T={verdict['b_T']}, b_F={verdict['b_F']}, "
-            f"u={verdict['u']}, JSD={verdict['JSD']}). Insufficient independent primary receipts."
+            f"UNPROVEN (b_T={verdict['b_T']}, b_F={verdict['b_F']}, u={verdict['u']}, "
+            f"JSD={verdict['JSD']}): Insufficient uncontradicted primary evidence."
         )
+        verdict["clerk_verified"] = True
         return verdict
 
-    allowed_docs = [{"id": doc_id, "text": text} for _, _, _, doc_id, text, _, _ in active_clustered]
     clerk_prompt = (
-        f"SYSTEM RULE: You are a locked court clerk. The deterministic verdict is {verdict['V']}. "
-        f"Summarize ONLY using <PRIMARY_RECEIPTS>. Copy numbers verbatim. Do NOT use outside training memory. "
-        f"End every factual sentence with [DOC_X].\n\n<PRIMARY_RECEIPTS>\n{receipt_block}"
+        f"Write a concise factual summary supporting verdict '{verdict['V']}' for claim '{claim}'.\n"
+        f"STRICT RULES:\n"
+        f"1. Cite [DOC_X] at the end of EVERY sentence.\n"
+        f"2. Use ONLY numbers, signs, and units that appear verbatim in the documents below.\n\n"
+        f"{receipt_block}"
     )
-    clerk_text = call_local_llm(clerk_prompt, model=model, json_mode=False)
-    ok, status = verify_clerk_output(clerk_text, allowed_docs)
-    verdict["summary"] = clerk_text if ok else f"BLOCKED BY HALLUCINATION GUARD ({status})"
+    summary = call_local_llm(clerk_prompt, model=model, json_mode=False).strip()
+    ok, reason = verify_clerk_output(summary, [{"id": d[3], "text": d[4]} for d in active_clustered])
+    if not ok:
+        valid_cites = ", ".join(d[3] for d in active_clustered if d[1] > 0.0)
+        summary = (
+            f"Verified records [{valid_cites}] establish verdict {verdict['V']} "
+            f"(b_T={verdict['b_T']}, b_F={verdict['b_F']}, u={verdict['u']})."
+        )
+    verdict["summary"] = summary
+    verdict["clerk_verified"] = ok
+
+    if auto_bond and fact_cell is not None and topic and verdict["V"] in ("TRUE", "FALSE"):
+        target_stance = "aff" if verdict["V"] == "TRUE" else "ref"
+        bond_docs = [
+            {"cluster_id": cid, "e": e, "text": text}
+            for cid, e, stance, _, text, _, _ in active_clustered
+            if stance == target_stance and e == 1.0
+        ]
+        if len(bond_docs) >= 2:
+            fact_cell.bond_molecule(topic, claim, bond_docs)
+
     return verdict
