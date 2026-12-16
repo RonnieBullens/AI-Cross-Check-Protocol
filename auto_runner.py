@@ -265,8 +265,7 @@ def ingest_raw_inputs(
         if url.lower().split("?")[0].endswith(".pdf") or raw_bytes[:5] == b"%PDF-":
             text = _extract_pdf_text(raw_bytes)
         else:
-Use code with caution.
-text = _clean_text(raw_bytes.decode("utf-8", errors="ignore"), is_html=True)
+            text = _clean_text(raw_bytes.decode("utf-8", errors="ignore"), is_html=True)
 if text:
 max_e, org = _infer_provenance(url)
 for w in extract_top_bm25_windows(question, text, top_k=top_k_per_doc):
