@@ -12,6 +12,7 @@ import zlib
 from living_cell import LivingFactCell
 import local_auditor
 
+
 class _HTMLStripper(html.parser.HTMLParser):
     def __init__(self):
         super().__init__()
@@ -29,6 +30,7 @@ class _HTMLStripper(html.parser.HTMLParser):
     def handle_data(self, data):
         if self._skip_depth == 0 and data.strip():
             self.chunks.append(data.strip())
+
 
 def _extract_pdf_text(raw_bytes):
     """
@@ -49,6 +51,7 @@ def _extract_pdf_text(raw_bytes):
                 chunks.append(cleaned.strip())
     return " ".join(" ".join(chunks).split())
 
+
 def _clean_text(raw_text, is_html=False):
     if is_html:
         parser = _HTMLStripper()
@@ -56,8 +59,10 @@ def _clean_text(raw_text, is_html=False):
         raw_text = " ".join(parser.chunks)
     return " ".join(raw_text.split())
 
+
 def _tokenize(text):
     return [w for w in re.findall(r"\w+", text.lower()) if len(w) > 2]
+
 
 def extract_top_bm25_windows(query, full_text, window_words=180, stride=90, top_k=2):
     """
@@ -105,6 +110,7 @@ def extract_top_bm25_windows(query, full_text, window_words=180, stride=90, top_
     top = [w for s, _, w in scored[:top_k] if s > 0.0]
     return top if top else windows[:1]
 
+
 def _infer_provenance(source_label):
     """
     Deterministically caps max credibility 'e' from path/URL provenance,
@@ -133,13 +139,33 @@ def _infer_provenance(source_label):
         return 0.5, org
     return 0.0, org
 
-def discover_receipt_urls(question, max_urls=5):
+
+def build_dual_hypothesis_queries(question, model="llama3.1"):
     """
-    Zero-dependency autonomous receipt gatherer.
-    Queries public search endpoints via Python urllib and prioritizes highest-provenance
-    primary records (.gov, .mil, courtlistener.com, reuters.com, apnews.com) first.
+    Generates exactly ONE affirmative query and ONE refutation query.
+    Strictly bounded to 2 queries total so retrieval cannot enter an infinite loop.
     """
-    encoded_q = urllib.parse.quote_plus(question)
+    prompt = (
+        f"Generate two neutral, keyword-focused web search queries to test both sides of: '{question}'.\n"
+        f"Return JSON with keys:\n"
+        f"- 'aff_query': search terms to find primary records supporting the claim\n"
+        f"- 'ref_query': search terms to find primary records refuting or contradicting the claim"
+    )
+    raw = local_auditor.call_local_llm(prompt, model=model, json_mode=True)
+    try:
+        match = re.search(r"\{.*\}", raw, re.DOTALL)
+        parsed = json.loads(match.group(0) if match else raw)
+        aff_q = str(parsed.get("aff_query", "")).strip() or f"{question} official record"
+        ref_q = str(parsed.get("ref_query", "")).strip() or f"{question} refuted contradicted"
+    except Exception:
+        aff_q = f"{question} primary record"
+        ref_q = f"{question} contradiction refuted"
+    return {"aff": aff_q, "ref": ref_q}
+
+
+def _fetch_ddg_urls(search_query, max_urls=3):
+    """Single bounded search query against DuckDuckGo HTML endpoint."""
+    encoded_q = urllib.parse.quote_plus(search_query)
     search_url = f"https://duckduckgo.com{encoded_q}"
     req = urllib.request.Request(
         search_url,
@@ -171,9 +197,37 @@ def discover_receipt_urls(question, max_urls=5):
 
     candidates.sort(key=lambda item: (-item[0], item[1]))
     return [url for _, _, url in candidates[:max_urls]]
-def ingest_raw_inputs(question, docs_dir=None, urls=None, auto_search=False, top_k_per_doc=2):
-    """Loads local files (.txt/.md/.json/.csv/.html/.pdf), explicit URLs, and optional --auto-search hits."""
+
+
+def discover_receipt_urls(question, model="llama3.1", max_urls_per_stance=3):
+    """
+    Zero-dependency, anti-cherry-picking autonomous receipt gatherer.
+    Executes a fixed 2-query dual-hypothesis pass (affirmative + refutation)
+    with a hard cap of max_urls_per_stance per side (no loops).
+    """
+    queries = build_dual_hypothesis_queries(question, model=model)
+    aff_urls = _fetch_ddg_urls(queries["aff"], max_urls=max_urls_per_stance)
+    ref_urls = _fetch_ddg_urls(queries["ref"], max_urls=max_urls_per_stance)
+
+    merged = list()
+    for url in aff_urls + ref_urls:
+        if url not in merged:
+            merged.append(url)
+    return merged, queries
+
+
+def ingest_raw_inputs(
+    question,
+    docs_dir=None,
+    urls=None,
+    auto_search=False,
+    top_k_per_doc=2,
+    model="llama3.1",
+):
+    """Loads local files (.txt/.md/.json/.csv/.html/.pdf), explicit URLs, and balanced --auto-search hits."""
     passages = list()
+    queries_run = dict()
+
     if docs_dir:
         root = pathlib.Path(docs_dir)
         for path in sorted(root.rglob("*")):
@@ -196,7 +250,8 @@ def ingest_raw_inputs(question, docs_dir=None, urls=None, auto_search=False, top
 
     target_urls = list(urls or list())
     if auto_search:
-        for found_url in discover_receipt_urls(question):
+        discovered_urls, queries_run = discover_receipt_urls(question, model=model)
+        for found_url in discovered_urls:
             if found_url not in target_urls:
                 target_urls.append(found_url)
 
@@ -210,117 +265,124 @@ def ingest_raw_inputs(question, docs_dir=None, urls=None, auto_search=False, top
         if url.lower().split("?")[0].endswith(".pdf") or raw_bytes[:5] == b"%PDF-":
             text = _extract_pdf_text(raw_bytes)
         else:
-            text = _clean_text(raw_bytes.decode("utf-8", errors="ignore"), is_html=True)
-        if text:
-            max_e, org = _infer_provenance(url)
-            for w in extract_top_bm25_windows(question, text, top_k=top_k_per_doc):
-                passages.append({"label": url, "text": w, "max_e": max_e, "parent_org": org})
-
-    return passages
-
+Use code with caution.
+text = _clean_text(raw_bytes.decode("utf-8", errors="ignore"), is_html=True)
+if text:
+max_e, org = _infer_provenance(url)
+for w in extract_top_bm25_windows(question, text, top_k=top_k_per_doc):
+passages.append({"label": url, "text": w, "max_e": max_e, "parent_org": org})
+return passages, queries_run
 def ai_extract_receipts(question, raw_items, model="llama3.1"):
-    """
-    Lets the local LLM read retrieved passages, tag 'aff'/'ref' stance, and pull verbatim quotes,
-    enforcing a sentence-boundary substring lock so the AI cannot fabricate or truncate evidence.
-    """
-    structured_sources = list()
-    for idx, item in enumerate(raw_items, start=1):
-        prompt = (
-            f"Read the <SOURCE> below and determine if it directly supports ('aff') or refutes ('ref') "
-            f"the question/claim: '{question}'.\n"
-            f"Return JSON with keys:\n"
-            f"- 'relevant': boolean\n"
-            f"- 'stance': 'aff' or 'ref'\n"
-            f"- 'exact_quote': copy a verbatim 1-2 sentence quote from <SOURCE> (must match word-for-word)\n\n"
-            f"<SOURCE>\n{item['text']}"
-        )
-        raw_json = local_auditor.call_local_llm(prompt, model=model, json_mode=True)
-        try:
-            match = re.search(r"\{.*\}", raw_json, re.DOTALL)
-            parsed = json.loads(match.group(0) if match else raw_json)
-        except Exception:
-            continue
-
-        if not parsed.get("relevant"):
-            continue
-        stance = parsed.get("stance")
-        quote = " ".join(str(parsed.get("exact_quote", "")).split())
-        if stance not in ("aff", "ref") or len(quote) < 15:
-            continue
-
-        src_low = item["text"].lower()
-        q_low = quote.lower()
-        idx_pos = src_low.find(q_low)
-        if idx_pos == -1:
-            continue
-        before_ok = idx_pos == 0 or (
-            idx_pos >= 2 and src_low[idx_pos - 1] == " " and src_low[idx_pos - 2] in ".!?\"'"
-        )
-        end_pos = idx_pos + len(q_low)
-        after_ok = end_pos == len(src_low) or src_low[end_pos] in ".!?\"'"
-        if not (before_ok and after_ok):
-            continue
-
-        structured_sources.append({
-            "id": f"DOC_{idx}",
-            "parent_org": item["parent_org"],
-            "stance": stance,
-            "e": item["max_e"],
-            "text": quote,
-        })
-    return structured_sources
-
-def ask_protocol(question, docs_dir=None, urls=None, auto_search=False, topic="general", db_path="living_facts.db", model="llama3.1"):
-    """End-to-end autonomous pipeline: Auto-Discover -> BM25 Retrieve -> AI Extract -> Math Gate -> Plain-English Answer."""
-    cell = LivingFactCell(db_path)
-    raw_items = ingest_raw_inputs(question, docs_dir=docs_dir, urls=urls, auto_search=auto_search)
-    sources = ai_extract_receipts(question, raw_items, model=model)
-
-    verdict = local_auditor.audit_claim_local(
-        claim=question,
-        sources=sources,
-        model=model,
-        fact_cell=cell,
-        topic=topic,
-        auto_bond=True,
-    )
-
-    v_label = verdict["V"]
-    if v_label == "TRUE":
-        headline = f"Yes - verified primary records confirm this ({verdict['b_T']*100:.1f}% belief confidence)."
-    elif v_label == "FALSE":
-        headline = f"No - verified primary records refute this ({verdict['b_F']*100:.1f}% refutation confidence)."
-    elif v_label in ("PARTIAL", "CONTESTED"):
-        headline = f"It's mixed - credible records exist on both sides (True: {verdict['b_T']*100:.1f}%, False: {verdict['b_F']*100:.1f}%)."
-    else:
-        headline = f"Unproven - there aren't enough independent primary records yet to confirm or deny this (Uncertainty: {verdict['u']*100:.1f}%)."
-
-    clean_summary = re.sub(r"\[DOC_\d+\]", "", verdict["summary"]).strip()
-    return {
-        "plain_english_answer": f"{headline}\n\n{clean_summary}",
-        "audit_receipt": verdict,
-    }
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="Autonomous AI Cross-Check Protocol v2.0 Runner")
-    ap.add_argument("question", help="Plain-English question or claim to audit")
-    ap.add_argument("--docs", default=None, help="Directory of local .txt/.md/.html/.csv/.json/.pdf files")
-    ap.add_argument("--url", action="append", default=list(), help="URL to fetch and audit (repeatable)")
-    ap.add_argument("--auto-search", action="store_true", help="Automatically discover and prioritize .gov/wire URLs")
-    ap.add_argument("--topic", default="general", help="Exact topic key in LivingFactCell")
-    ap.add_argument("--db", default="living_facts.db", help="SQLite database path")
-    ap.add_argument("--model", default="llama3.1", help="Local Ollama / OpenAI-compatible model name")
-    args = ap.parse_args()
-
-    out = ask_protocol(
-        args.question,
-        docs_dir=args.docs,
-        urls=args.url,
-        auto_search=args.auto_search,
-        topic=args.topic,
-        db_path=args.db,
-        model=args.model,
-    )
-    print(out["plain_english_answer"])
-    print("\n--- DETERMINISTIC RECEIPT ---")
-    print(json.dumps(out["audit_receipt"], indent=2))
+"""
+Lets the local LLM read retrieved passages, tag 'aff'/'ref' stance, and pull verbatim quotes,
+enforcing a sentence-boundary substring lock so the AI cannot fabricate or truncate evidence.
+"""
+structured_sources = list()
+for idx, item in enumerate(raw_items, start=1):
+prompt = (
+f"Read the  below and determine if it directly supports ('aff') or refutes ('ref') "
+f"the question/claim: '{question}'.\n"
+f"Return JSON with keys:\n"
+f"- 'relevant': boolean\n"
+f"- 'stance': 'aff' or 'ref'\n"
+f"- 'exact_quote': copy a verbatim 1-2 sentence quote from  (must match word-for-word)\n\n"
+f"\n{item['text']}"
+)
+raw_json = local_auditor.call_local_llm(prompt, model=model, json_mode=True)
+try:
+match = re.search(r"{.*}", raw_json, re.DOTALL)
+parsed = json.loads(match.group(0) if match else raw_json)
+except Exception:
+continue
+if not parsed.get("relevant"):
+continue
+stance = parsed.get("stance")
+quote = " ".join(str(parsed.get("exact_quote", "")).split())
+if stance not in ("aff", "ref") or len(quote) < 15:
+continue
+src_low = item["text"].lower()
+q_low = quote.lower()
+boundary_pattern = (
+r'(?:^|[.!?:"']\s+)'
++ re.escape(q_low)
++ r'(?:$|[.!?:"'])'
+)
+if not re.search(boundary_pattern, src_low):
+continue
+structured_sources.append({
+"id": f"DOC_{idx}",
+"parent_org": item["parent_org"],
+"stance": stance,
+"e": item["max_e"],
+"text": quote,
+})
+return structured_sources
+def ask_protocol(
+question,
+docs_dir=None,
+urls=None,
+auto_search=False,
+topic="general",
+db_path="living_facts.db",
+model="llama3.1",
+):
+"""End-to-end autonomous pipeline: Dual-Stance Discover -> BM25 Retrieve -> AI Extract -> Math Gate -> Plain-English Answer."""
+cell = LivingFactCell(db_path)
+raw_items, queries_run = ingest_raw_inputs(
+question,
+docs_dir=docs_dir,
+urls=urls,
+auto_search=auto_search,
+model=model,
+)
+sources = ai_extract_receipts(question, raw_items, model=model)
+verdict = local_auditor.audit_claim_local(
+claim=question,
+sources=sources,
+model=model,
+fact_cell=cell,
+topic=topic,
+auto_bond=True,
+)
+verdict["retrieval_audit"] = {
+"dual_search_executed": bool(auto_search),
+"queries_run": queries_run,
+"aff_receipts_found": sum(1 for s in sources if s["stance"] == "aff"),
+"ref_receipts_found": sum(1 for s in sources if s["stance"] == "ref"),
+}
+v_label = verdict["V"]
+if v_label == "TRUE":
+headline = f"Yes - verified primary records confirm this ({verdict['b_T']*100:.1f}% belief confidence)."
+elif v_label == "FALSE":
+headline = f"No - verified primary records refute this ({verdict['b_F']*100:.1f}% refutation confidence)."
+elif v_label in ("PARTIAL", "CONTESTED"):
+headline = f"It's mixed - credible records exist on both sides (True: {verdict['b_T']*100:.1f}%, False: {verdict['b_F']*100:.1f}%)."
+else:
+headline = f"Unproven - there aren't enough independent primary records yet to confirm or deny this (Uncertainty: {verdict['u']*100:.1f}%)."
+clean_summary = re.sub(r"DOC_\d+", "", verdict["summary"]).strip()
+return {
+"plain_english_answer": f"{headline}\n\n{clean_summary}",
+"audit_receipt": verdict,
+}
+if name == "main":
+ap = argparse.ArgumentParser(description="Autonomous AI Cross-Check Protocol v2.0 Runner")
+ap.add_argument("question", help="Plain-English question or claim to audit")
+ap.add_argument("--docs", default=None, help="Directory of local .txt/.md/.html/.csv/.json/.pdf files")
+ap.add_argument("--url", action="append", default=list(), help="URL to fetch and audit (repeatable)")
+ap.add_argument("--auto-search", action="store_true", help="Automatically discover and prioritize .gov/wire URLs")
+ap.add_argument("--topic", default="general", help="Exact topic key in LivingFactCell")
+ap.add_argument("--db", default="living_facts.db", help="SQLite database path")
+ap.add_argument("--model", default="llama3.1", help="Local Ollama / OpenAI-compatible model name")
+args = ap.parse_args()
+out = ask_protocol(
+args.question,
+docs_dir=args.docs,
+urls=args.url,
+auto_search=args.auto_search,
+topic=args.topic,
+db_path=args.db,
+model=args.model,
+)
+print(out["plain_english_answer"])
+print("\n--- DETERMINISTIC RECEIPT ---")
+print(json.dumps(out["audit_receipt"], indent=2))
