@@ -308,7 +308,9 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
         boundary_pattern = (
             r"(?:^|[.!?:\"']\s+)"
             + re.escape(q_low)
-            + r"(?:$|[.!?:\"'])"
+            + r"(?:$|(?<=[.!?:\"'])\s+)"
+        )
+
         )
         if not re.search(boundary_pattern, src_low):
             continue
