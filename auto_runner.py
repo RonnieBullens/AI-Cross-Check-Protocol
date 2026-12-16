@@ -273,7 +273,6 @@ def ingest_raw_inputs(
 
     return passages, queries_run
 
-
 def ai_extract_receipts(question, raw_items, model="llama3.1"):
     """
     Lets the local LLM read retrieved passages, tag 'aff'/'ref' stance, and pull verbatim quotes,
@@ -322,7 +321,6 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
             "text": quote,
         })
     return structured_sources
-
 
 def ask_protocol(
     question,
