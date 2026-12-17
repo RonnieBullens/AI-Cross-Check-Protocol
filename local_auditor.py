@@ -32,8 +32,18 @@ def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15):
     """
     Groups same-stance sources by shared parent_org, >=70% Jaccard overlap,
     or >=15% compression pattern similarity into single 1/|C| clusters.
-    (Lower NCD threshold catches long unique padding around a shared core script.)
+    Sources are sorted by a stable key first so clustering is order-independent.
     """
+    # Stable sort so greedy clustering is deterministic
+    sources = sorted(
+        sources,
+        key=lambda s: (
+            s.get("parent_org") or "",
+            compute_source_hash(s["text"]),
+            s.get("id", ""),
+        ),
+    )
+
     clusters_by_stance = {"aff": list(), "ref": list()}
     tagged = list()
     seen_hashes = set()
@@ -112,6 +122,7 @@ def verify_clerk_output(response_text, allowed_docs):
     if hallucinated_nums:
         return False, f"Unverified numbers detected: {hallucinated_nums}"
     return True, "VERIFIED"
+
 def _parse_belief_json(raw_text):
     """Safely extracts a (p_false, p_true, p_uncertain) tuple from local LLM output."""
     try:
