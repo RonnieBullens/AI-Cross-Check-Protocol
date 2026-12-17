@@ -36,6 +36,7 @@ def _extract_pdf_text(raw_bytes):
     """
     Pure-Python PDF text extractor (zero external libraries).
     Decompresses FlateDecode streams via zlib and extracts literal text operators.
+    Best-effort only — many modern PDFs use encodings or structures this will miss.
     """
     chunks = list()
     for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", raw_bytes, re.DOTALL):
@@ -65,11 +66,6 @@ def _tokenize(text):
 
 
 def extract_top_bm25_windows(query, full_text, window_words=180, stride=90, top_k=2):
-    """
-    Pure-Python Okapi BM25 sliding-window passage retriever.
-    Scans arbitrarily large documents in milliseconds and returns the top_k most
-    relevant passages matching the user's question without losing verbatim substrings.
-    """
     words = full_text.split()
     if len(words) <= window_words:
         return [full_text] if full_text.strip() else list()
@@ -112,11 +108,6 @@ def extract_top_bm25_windows(query, full_text, window_words=180, stride=90, top_
 
 
 def _infer_provenance(source_label):
-    """
-    Deterministically caps max credibility 'e' from path/URL provenance,
-    using exact hostname suffix verification for URLs so spoofed domains
-    (e.g. fake-congress-news.com) cannot claim e = 1.0.
-    """
     low = source_label.lower().strip()
     if low.startswith(("http://", "https://")):
         parsed = urllib.parse.urlparse(low)
@@ -141,10 +132,6 @@ def _infer_provenance(source_label):
 
 
 def build_dual_hypothesis_queries(question, model="llama3.1"):
-    """
-    Generates exactly ONE affirmative query and ONE refutation query.
-    Strictly bounded to 2 queries total so retrieval cannot enter an infinite loop.
-    """
     prompt = (
         f"Generate two neutral, keyword-focused web search queries to test both sides of: '{question}'.\n"
         f"Return JSON with keys:\n"
@@ -166,7 +153,8 @@ def build_dual_hypothesis_queries(question, model="llama3.1"):
 def _fetch_ddg_urls(search_query, max_urls=3):
     """Single bounded search query against DuckDuckGo HTML endpoint."""
     encoded_q = urllib.parse.quote_plus(search_query)
-    search_url = f"https://duckduckgo.com{encoded_q}"
+    # Fixed: use the static HTML endpoint that returns parseable results with uddg= links
+    search_url = f"https://html.duckduckgo.com/html/?q={encoded_q}"
     req = urllib.request.Request(
         search_url,
         headers={"User-Agent": "Mozilla/5.0 (compatible; AI-Cross-Check-Protocol/2.0)"},
@@ -200,11 +188,6 @@ def _fetch_ddg_urls(search_query, max_urls=3):
 
 
 def discover_receipt_urls(question, model="llama3.1", max_urls_per_stance=3):
-    """
-    Zero-dependency, anti-cherry-picking autonomous receipt gatherer.
-    Executes a fixed 2-query dual-hypothesis pass (affirmative + refutation)
-    with a hard cap of max_urls_per_stance per side (no loops).
-    """
     queries = build_dual_hypothesis_queries(question, model=model)
     aff_urls = _fetch_ddg_urls(queries["aff"], max_urls=max_urls_per_stance)
     ref_urls = _fetch_ddg_urls(queries["ref"], max_urls=max_urls_per_stance)
@@ -224,7 +207,6 @@ def ingest_raw_inputs(
     top_k_per_doc=2,
     model="llama3.1",
 ):
-    """Loads local files (.txt/.md/.json/.csv/.html/.pdf), explicit URLs, and balanced --auto-search hits."""
     passages = list()
     queries_run = dict()
 
@@ -273,11 +255,8 @@ def ingest_raw_inputs(
 
     return passages, queries_run
 
+
 def ai_extract_receipts(question, raw_items, model="llama3.1"):
-    """
-    Lets the local LLM read retrieved passages, tag 'aff'/'ref' stance, and pull verbatim quotes,
-    enforcing a sentence-boundary substring lock so the AI cannot fabricate or truncate evidence.
-    """
     structured_sources = list()
     for idx, item in enumerate(raw_items, start=1):
         prompt = (
@@ -323,6 +302,7 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
         })
     return structured_sources
 
+
 def ask_protocol(
     question,
     docs_dir=None,
@@ -332,7 +312,6 @@ def ask_protocol(
     db_path="living_facts.db",
     model="llama3.1",
 ):
-    """End-to-end autonomous pipeline: Dual-Stance Discover -> BM25 Retrieve -> AI Extract -> Math Gate -> Plain-English Answer."""
     cell = LivingFactCell(db_path)
     raw_items, queries_run = ingest_raw_inputs(
         question,
