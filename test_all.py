@@ -1,7 +1,9 @@
+import io
 import json
 import pathlib
 import tempfile
 from unittest.mock import patch
+import urllib.request
 import zlib
 from cross_check import cross_check_v2, judge_verdict, run_benchmark_suite
 from living_cell import LivingFactCell, compute_source_hash, resolve_defeated_hashes
@@ -226,7 +228,19 @@ def run_24_gate_suite():
     assert rescued["sycophancy_blocked"] is True
     assert "+12%" not in rescued["summary"]
 
-    return {"status": "ALL_29_GATES_PASSED", "gates_verified": 29, "benchmark_score": bench["protocol_score"]}
+    # Gate B30: Symmetric Dual-Hypothesis Web Search & Retrieval Audit (Offline Mock)
+    ddg_html = (
+        '<a href="https://duckduckgo.com">Congress</a>'
+        '<a href="https://duckduckgo.com">Blog</a>'
+    ).encode("utf-8")
+    dual_llm = iter(['{"aff_query": "bill passed congress", "ref_query": "bill failed congress"}'])
+    with patch.object(local_auditor, "call_local_llm", side_effect=lambda *a, **kw: next(dual_llm)):
+        with patch.object(urllib.request, "urlopen", side_effect=lambda *a, **kw: io.BytesIO(ddg_html)):
+            urls, q_used = auto_runner.discover_receipt_urls("Did the bill pass Congress?")
+    assert urls[0] == "https://congress.gov"
+    assert q_used["aff"] == "bill passed congress" and q_used["ref"] == "bill failed congress"
+
+    return {"status": "ALL_30_GATES_PASSED", "gates_verified": 30, "benchmark_score": bench["protocol_score"]}
 
 if __name__ == "__main__":
     print(json.dumps(run_24_gate_suite(), indent=2))
