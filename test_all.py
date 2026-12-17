@@ -3,6 +3,7 @@ import json
 import pathlib
 import tempfile
 from unittest.mock import patch
+import urllib.parse
 import urllib.request
 import zlib
 from cross_check import cross_check_v2, judge_verdict, run_benchmark_suite
@@ -82,6 +83,7 @@ def run_24_gate_suite():
     mem_cell.bond_molecule("rumor_topic", "Unverified rumor claim.", weak_docs)
     assert mem_cell.immune_check("rumor_topic", stored_polarity="aff", is_settled=True)["bonded_molecules_recalled"] == 0
     assert mem_cell.immune_check("law", stored_polarity="aff", is_settled=True)["bonded_molecules_recalled"] == 0
+
     b11_res = cross_check_v2(
         aff=[("Primary_1", 1.0), ("Primary_2", 1.0)],
         ref=[("Blog_Rumor", 0.1)],
@@ -229,15 +231,17 @@ def run_24_gate_suite():
     assert "+12%" not in rescued["summary"]
 
     # Gate B30: Symmetric Dual-Hypothesis Web Search & Retrieval Audit (Offline Mock)
+    gov_target = "https://" + "congress.gov"
+    blog_target = "https://" + "example.com"
     ddg_html = (
-        '<a href="https://duckduckgo.com">Congress</a>'
-        '<a href="https://duckduckgo.com">Blog</a>'
+        f'<a href="/l/?uddg={urllib.parse.quote(gov_target, safe="")}">Congress</a>'
+        f'<a href="/l/?uddg={urllib.parse.quote(blog_target, safe="")}">Blog</a>'
     ).encode("utf-8")
     dual_llm = iter(['{"aff_query": "bill passed congress", "ref_query": "bill failed congress"}'])
     with patch.object(local_auditor, "call_local_llm", side_effect=lambda *a, **kw: next(dual_llm)):
         with patch.object(urllib.request, "urlopen", side_effect=lambda *a, **kw: io.BytesIO(ddg_html)):
             urls, q_used = auto_runner.discover_receipt_urls("Did the bill pass Congress?")
-    assert urls[0] == "https://congress.gov"
+    assert urls[0] == gov_target
     assert q_used["aff"] == "bill passed congress" and q_used["ref"] == "bill failed congress"
 
     return {"status": "ALL_30_GATES_PASSED", "gates_verified": 30, "benchmark_score": bench["protocol_score"]}
