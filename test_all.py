@@ -344,7 +344,37 @@ def run_24_gate_suite():
     assert recovered_urls == [sec_url]
     assert any(backup_host in u for u in call_log)
 
-    return {"status": "ALL_37_GATES_PASSED", "gates_verified": 37, "benchmark_score": bench["protocol_score"]}
+        # Gate B38: Public Corpus (.tar.gz) Evaluation & LivingFactCell Self-Correction Loop
+    loop_res = public_corpus_eval.run_living_cell_self_correction_loop()
+    assert loop_res["cold_start_V"] == "UNPROVEN"
+    assert loop_res["bonded_V"] == "TRUE"
+    assert loop_res["delta_b_T_after_bonding"] == 0.2004
+    assert loop_res["re_audit_defeated_pruned"] == 2
+    assert loop_res["re_audit_V"] == "UNPROVEN"
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tf:
+        c_bytes = b'{"id": 1, "claim": "Vitamin D reduces respiratory infections.", "evidence": {"101": [{"label": "SUPPORT"}]}}\n'
+        d_bytes = b'{"doc_id": 101, "title": "Vitamin D Trial", "abstract": ["Vitamin D supplementation reduces acute respiratory tract infections."]}\n'
+        for name, data in [("data/claims_dev.jsonl", c_bytes), ("data/corpus.jsonl", d_bytes)]:
+            info = tarfile.TarInfo(name=name)
+            info.size = len(data)
+            tf.addfile(info, io.BytesIO(data))
+
+    with tempfile.TemporaryDirectory() as tmp_sci:
+        tar_path = pathlib.Path(tmp_sci) / "scifact_test.tar.gz"
+        tar_path.write_bytes(buf.getvalue())
+        recs = public_corpus_eval.load_scifact_from_tar_or_dir(tar_path, max_claims=10)
+        sci_eval = public_corpus_eval.evaluate_scifact_native(recs)
+        assert sci_eval["SUPPORT"]["claims"] == 1
+        assert sci_eval["SUPPORT"]["polarity_correct"] == "1/1 (100.0%)"
+
+    return {
+        "status": "ALL_38_GATES_PASSED",
+        "gates_verified": 38,
+        "synthetic_benchmark": bench["protocol_score"],
+        "living_cell_delta_bT": loop_res["delta_b_T_after_bonding"],
+    }
 
 if __name__ == "__main__":
     print(json.dumps(run_24_gate_suite(), indent=2))
