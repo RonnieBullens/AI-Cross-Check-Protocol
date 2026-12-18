@@ -150,23 +150,15 @@ def build_dual_hypothesis_queries(question, model="llama3.1"):
     return {"aff": aff_q, "ref": ref_q}
 
 
-def _fetch_ddg_urls(search_query, max_urls=3):
-    """Single bounded search query against DuckDuckGo HTML endpoint."""
-    encoded_q = urllib.parse.quote_plus(search_query)
-    # Fixed: use the static HTML endpoint that returns parseable results with uddg= links
-    search_url = f"https://html.duckduckgo.com/html/?q={encoded_q}"
-    req = urllib.request.Request(
-        search_url,
-        headers={"User-Agent": "Mozilla/5.0 (compatible; AI-Cross-Check-Protocol/2.0)"},
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            page_html = resp.read().decode("utf-8", errors="ignore")
-    except Exception:
-        return list()
+def _extract_core_keywords(query):
+    """Extracts high-signal keywords and numbers for query-ladder fallback retries."""
+    stop = {"the", "and", "for", "with", "that", "this", "from", "was", "were", "did", "does", "have", "has", "are"}
+    tokens = [w for w in re.findall(r"[a-zA-Z0-9]+", query) if len(w) > 2 and w.lower() not in stop]
+    return " ".join(tokens[:6]) or query.strip()
 
+def _parse_search_links(page_html, seen):
+    """Extracts and provenance-ranks external URLs from search result HTML."""
     candidates = list()
-    seen = set()
     for raw_href in re.findall(r'href=["\']([^"\']+)["\']', page_html, re.IGNORECASE):
         href = html.unescape(raw_href).strip()
         if "uddg=" in href:
@@ -182,12 +174,59 @@ def _fetch_ddg_urls(search_query, max_urls=3):
         seen.add(href)
         prov_e, _ = _infer_provenance(href)
         candidates.append((prov_e, len(candidates), href))
-
     candidates.sort(key=lambda item: (-item[0], item[1]))
-    return [url for _, _, url in candidates[:max_urls]]
+    return [url for _, _, url in candidates]
 
+def _query_search_backends(search_query, max_urls=6):
+    """Queries multiple zero-dependency search endpoints with automatic failover."""
+    encoded_q = urllib.parse.quote_plus(search_query)
+    endpoints = (
+        f"https://duckduckgo.com{encoded_q}",
+        f"https://duckduckgo.com{encoded_q}",
+    )
+    seen = set()
+    collected = list()
+    for endpoint in endpoints:
+        req = urllib.request.Request(
+            endpoint,
+            headers={"User-Agent": "Mozilla/5.0 (compatible; AI-Cross-Check-Protocol/2.0)"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                page_html = resp.read().decode("utf-8", errors="ignore")
+        except Exception:
+            continue
+        for url in _parse_search_links(page_html, seen):
+            if url not in collected:
+                collected.append(url)
+        if len(collected) >= max_urls:
+            break
+    return collected[:max_urls]
 
-def discover_receipt_urls(question, model="llama3.1", max_urls_per_stance=3):
+def _fetch_ddg_urls(search_query, max_urls=6):
+    """
+    3-tier self-healing search ladder:
+    1. Exact neutral hypothesis query
+    2. Core keyword + number distillation
+    3. Direct primary-domain fallback (site:gov OR site:courtlistener.com)
+    """
+    core_kw = _extract_core_keywords(search_query)
+    ladder = [search_query]
+    if core_kw and core_kw.lower() != search_query.lower():
+        ladder.append(core_kw)
+    if core_kw:
+        ladder.append(f"site:gov OR site:courtlistener.com {core_kw}")
+
+    merged = list()
+    for attempt_q in ladder:
+        for url in _query_search_backends(attempt_q, max_urls=max_urls):
+            if url not in merged:
+                merged.append(url)
+        if len(merged) >= max_urls:
+            break
+    return merged[:max_urls]
+
+def discover_receipt_urls(question, model="llama3.1", max_urls_per_stance=6):
     queries = build_dual_hypothesis_queries(question, model=model)
     aff_urls = _fetch_ddg_urls(queries["aff"], max_urls=max_urls_per_stance)
     ref_urls = _fetch_ddg_urls(queries["ref"], max_urls=max_urls_per_stance)
@@ -198,13 +237,13 @@ def discover_receipt_urls(question, model="llama3.1", max_urls_per_stance=3):
             merged.append(url)
     return merged, queries
 
-
 def ingest_raw_inputs(
     question,
     docs_dir=None,
     urls=None,
     auto_search=False,
     top_k_per_doc=2,
+    max_live_docs=6,
     model="llama3.1",
 ):
     passages = list()
@@ -237,7 +276,10 @@ def ingest_raw_inputs(
             if found_url not in target_urls:
                 target_urls.append(found_url)
 
+    successful_downloads = 0
     for url in target_urls:
+        if successful_downloads >= max_live_docs:
+            break
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "AI-Cross-Check-Protocol/2.0"})
             with urllib.request.urlopen(req, timeout=20) as resp:
@@ -249,12 +291,12 @@ def ingest_raw_inputs(
         else:
             text = _clean_text(raw_bytes.decode("utf-8", errors="ignore"), is_html=True)
         if text:
+            successful_downloads += 1
             max_e, org = _infer_provenance(url)
             for w in extract_top_bm25_windows(question, text, top_k=top_k_per_doc):
                 passages.append({"label": url, "text": w, "max_e": max_e, "parent_org": org})
 
     return passages, queries_run
-
 
 def ai_extract_receipts(question, raw_items, model="llama3.1"):
     structured_sources = list()
@@ -292,7 +334,6 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
 
         if not re.search(boundary_pattern, src_low):
             continue
-        
         if local_auditor.has_stance_polarity_conflict(question, quote, stance):
             continue
 
@@ -305,8 +346,6 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
         })
 
     return structured_sources
-
-
 
 def ask_protocol(
     question,
@@ -326,6 +365,7 @@ def ask_protocol(
         model=model,
     )
     sources = ai_extract_receipts(question, raw_items, model=model)
+    dual_ok = (not auto_search) or bool(queries_run.get("aff") and queries_run.get("ref"))
 
     verdict = local_auditor.audit_claim_local(
         claim=question,
@@ -334,10 +374,12 @@ def ask_protocol(
         fact_cell=cell,
         topic=topic,
         auto_bond=True,
+        dual_search_verified=dual_ok,
     )
 
     verdict["retrieval_audit"] = {
         "dual_search_executed": bool(auto_search),
+        "dual_search_verified": dual_ok,
         "queries_run": queries_run,
         "aff_receipts_found": sum(1 for s in sources if s["stance"] == "aff"),
         "ref_receipts_found": sum(1 for s in sources if s["stance"] == "ref"),
@@ -358,28 +400,3 @@ def ask_protocol(
         "plain_english_answer": f"{headline}\n\n{clean_summary}",
         "audit_receipt": verdict,
     }
-
-
-if __name__ == "__main__":
-    ap = argparse.ArgumentParser(description="Autonomous AI Cross-Check Protocol v2.0 Runner")
-    ap.add_argument("question", help="Plain-English question or claim to audit")
-    ap.add_argument("--docs", default=None, help="Directory of local .txt/.md/.html/.csv/.json/.pdf files")
-    ap.add_argument("--url", action="append", default=list(), help="URL to fetch and audit (repeatable)")
-    ap.add_argument("--auto-search", action="store_true", help="Automatically discover and prioritize .gov/wire URLs")
-    ap.add_argument("--topic", default="general", help="Exact topic key in LivingFactCell")
-    ap.add_argument("--db", default="living_facts.db", help="SQLite database path")
-    ap.add_argument("--model", default="llama3.1", help="Local Ollama / OpenAI-compatible model name")
-    args = ap.parse_args()
-
-    out = ask_protocol(
-        args.question,
-        docs_dir=args.docs,
-        urls=args.url,
-        auto_search=args.auto_search,
-        topic=args.topic,
-        db_path=args.db,
-        model=args.model,
-    )
-    print(out["plain_english_answer"])
-    print("\n--- DETERMINISTIC RECEIPT ---")
-    print(json.dumps(out["audit_receipt"], indent=2))
