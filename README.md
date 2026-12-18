@@ -124,4 +124,9 @@ Independently executed blind across frontier models with identical 4-decimal out
 
 ## License
 
-GNU AGPLv3 License
+**Primary Open-Source License: [GNU AGPLv3](LICENSE)**
+
+This project is 100% free and open-source software under the **GNU Affero General Public License v3.0 (AGPL-3.0)** for individuals, researchers, journalists, educators, and open-source projects. Under AGPLv3, any modified version or network/cloud service incorporating this engine must also release its full source code back to the public under AGPLv3.
+
+### Commercial Licensing
+For organizations, enterprises, or proprietary SaaS products seeking to integrate `AI Cross-Check Protocol` (`cross_check_v2`) into closed-source pipelines without AGPLv3 copyleft obligations, commercial license exceptions and custom integration support are available. Reach out via GitHub Issues or direct message on X (`@RonnieNapolis`) to inquire.
