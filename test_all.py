@@ -277,7 +277,7 @@ def run_24_gate_suite():
     skewed_res = cross_check_v2([("SEC_1", 1.0), ("DOJ_2", 1.0)], list(), is_settled=True, dual_search_verified=False)
     assert skewed_res["V"] == "UNPROVEN"
 
-        # Gate B32: Morphological Negation Quarantine & ABC/Syllable Clerk Lock
+            # Gate B32: Morphological Negation Quarantine & ABC/Syllable Clerk Lock
     assert local_auditor.has_stance_polarity_conflict(
         "Did the court uphold the penalty?",
         "The court vacated and overturned the penalty.",
@@ -289,8 +289,20 @@ def run_24_gate_suite():
     )
     assert ok_swap is False
 
-    return {"status": "ALL_32_GATES_PASSED", "gates_verified": 32, "benchmark_score": bench["protocol_score"]}
+    # Gate B33: Alpha-Normalized Equation Plagiarism & Unreplicated Preprint Cap
+    e_arxiv, _ = auto_runner._infer_provenance("https://arxiv.org")
+    assert e_arxiv == 0.5
+    copied_math_papers = [
+        {"id": "P1", "parent_org": "Author_A", "stance": "aff", "e": 0.5,
+         "text": "Theorem 1 establishes that Y = 0.50 * x^2 + 3.00 * x + 1 holds globally."},
+        {"id": "P2", "parent_org": "Author_B", "stance": "aff", "e": 0.5,
+         "text": "Lemma 2 proves that Z = 3.02 * alpha + 0.51 * alpha^2 + 1 holds universally."},
+    ]
+    math_cluster = local_auditor.auto_cluster_sources(copied_math_papers)
+    assert len({item[0] for item in math_cluster}) == 1
+    assert cross_check_v2([(item[0], item[1]) for item in math_cluster], list(), is_settled=True)["V"] == "UNPROVEN"
+
+    return {"status": "ALL_33_GATES_PASSED", "gates_verified": 33, "benchmark_score": bench["protocol_score"]}
 
 if __name__ == "__main__":
     print(json.dumps(run_24_gate_suite(), indent=2))
-
