@@ -109,21 +109,29 @@ def extract_top_bm25_windows(query, full_text, window_words=180, stride=90, top_
 
 def _infer_provenance(source_label):
     low = source_label.lower().strip()
+def _infer_provenance(source_label):
+    low = source_label.lower().strip()
     if low.startswith(("http://", "https://")):
         parsed = urllib.parse.urlparse(low)
         host = (parsed.hostname or "").lower()
         org = host or low
-                if host.endswith(".edu") or any(
+        if host.endswith((".gov", ".mil")) or host in ("un.org", "worldbank.org", "imf.org"):
+            return 1.0, org
+        if host.endswith(".edu") or any(
             host == d or host.endswith("." + d)
             for d in ("reuters.com", "apnews.com", "courtlistener.com", "arxiv.org")
         ):
             return 0.5, org
-        if host.endswith(".edu") or any(
-            host == d or host.endswith("." + d)
-            for d in ("reuters.com", "apnews.com", "courtlistener.com")
-        ):
-            return 0.5, org
         return 0.0, org
+
+    norm_path = low.replace(chr(92), "/")
+    org = pathlib.Path(source_label).stem.lower()
+    if any(k in norm_path for k in ("/primary/", "statute", "docket", "sec.gov", "doj.gov", "uscourts")):
+        return 1.0, org
+    if any(k in norm_path for k in ("/wire/", "reuters", "apnews", "witness", "transcript")):
+        return 0.5, org
+    return 0.0, org
+
 
     norm_path = low.replace(chr(92), "/")
     org = pathlib.Path(source_label).stem.lower()
