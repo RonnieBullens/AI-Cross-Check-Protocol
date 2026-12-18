@@ -1,6 +1,5 @@
-import math
 import json
-from collections import Counter
+import math
 
 def _clean_prob(x):
     """Sanitizes inputs against negative, >1.0 spoofing, NaN, or infinite float injection."""
@@ -30,14 +29,16 @@ def jsd_score(p, q):
     return res if math.isfinite(res) else 1.0
 
 def score_side(receipts):
-    """Collapses syndicated/same-ownership clusters via 1 / |C| weighting (ignoring e == 0 noise)."""
+    """Collapses syndicated/same-ownership clusters via max(e_eff) anti-dilution (ignoring e == 0 noise)."""
     if not receipts:
         return 0.0
-    cleaned = [(cid, _clean_prob(e)) for cid, e in receipts if _clean_prob(e) > 0.0]
-    if not cleaned:
-        return 0.0
-    counts = Counter(cid for cid, _ in cleaned)
-    return sum((1.0 / counts[cid]) * e for cid, e in cleaned)
+    cluster_max = {}
+    for cid, e in receipts:
+        ce = _clean_prob(e)
+        if ce > 0.0:
+            if cid not in cluster_max or ce > cluster_max[cid]:
+                cluster_max[cid] = ce
+    return sum(cluster_max.values())
 
 def cross_check_v2(
     aff,
@@ -53,11 +54,13 @@ def cross_check_v2(
     delta_max=0.10,
     is_compound=False,
     impact=1.0,
+    dual_search_verified=True,
 ):
     """
     Cross-Check Protocol v2.0 Jury Engine.
-    - aff / ref: list of (cluster_id, evidence_score) where e in {0.0, 0.5, 1.0}
+    - aff / ref: list of (cluster_id, evidence_score) where e in [0.0, 1.0]
     - pass_p / pass_q: optional (p_false, p_true, p_uncertain) dual-pass vectors
+    - dual_search_verified: blocks TRUE/FALSE overrides if retrieval was one-sided
     """
     s_plus, s_minus = score_side(aff), score_side(ref)
     s_tot = s_plus + s_minus
@@ -98,7 +101,9 @@ def cross_check_v2(
     pure_false = has_primary_ref and not has_primary_aff and b_f >= theta_dec
     sycophancy_blocked = bool(jsd > delta_max and (pure_true or pure_false))
 
-    if jsd > delta_max and not (pure_true or pure_false):
+    if not dual_search_verified:
+        v = "UNPROVEN"
+    elif jsd > delta_max and not (pure_true or pure_false):
         v = "UNPROVEN"
     elif b_t >= theta_dec and not (has_primary_ref and not has_primary_aff):
         v = "TRUE"
