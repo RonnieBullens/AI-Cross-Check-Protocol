@@ -13,28 +13,31 @@ Before assigning provenance scores or computing math, you must actively gather e
 
 ---
 
-## Rule 2: Strict Provenance Cap (`e ∈ {1.0, 0.5, 0.0}`)
-Assign credibility `e` strictly by source type **before** doing any math:
+## Rule 2: Strict Provenance Cap (`e ∈ {1.0, 0.5, 0.0}`) & Quarantine Gates
+Assign credibility `e` strictly by source type and quote structure **before** doing any math:
 * **`e = 1.0` (Primary Receipt):** Official government statutes, congressional roll-call records, court filings/opinions, SEC/FARA filings, Inspector General reports, raw primary datasets, or formally machine-checked proofs (`Lean` / `Z3` / reproducible verification logs).
 * **`e = 0.5` (Corroborated Secondary & Unreplicated Papers):** Named witnesses under oath, established wire reporting (`Reuters`, `AP`) citing verifiable records, or academic papers / arXiv preprints without attached raw primary datasets or machine-checked proofs.
 * **`e = 0.0` (Zero Weight):** Blogs, op-eds, anonymous social-media posts, PR press releases, unverified rumors, or recalled numbers that cannot be verified verbatim.
+* **Quoted Hearsay Cap (`e = 0.0`):** Any quote containing allegation, rumor, anonymous-source, or social-media attribution markers (`alleged`, `rumor`, `anonymous`, `social media`, `unverified`, `hearsay`, `speculated`) is capped at **`e = 0.0`**, even when quoted inside a `.gov` transcript or wire article.
+* **Operative Clause & Polarity Quarantine (`e = 0.0`):** Quarantine any affirmative (`aff`) quote if one text carries a negation/breach operator (`not`, `never`, `vacated`, `overturned`, `repealed`, `dismissed`, `violated`, `breached`, `unlawful`, `failed`, `prohibited`) and the other does not, or if a reversal/breach operator appears in the operative main clause after a concessive pivot (`although`, `despite`, `however`, `yet`, `but`).
 * **Hard Stop:** Never guess a bill number, roll-call vote, date, or dollar figure from memory. If a primary record cannot be verified verbatim, set `e = 0.0`.
 
 ---
 
 ## Rule 3: Anti-Dilution Echo-Chamber & Equation Collapse (`max(e_eff)`)
-* Group duplicate, syndicated, or copied sources sharing the same underlying source, parent organization, `>=70%` text overlap, `>=65%` `zlib` compression similarity (`1 - NCD`), or `>=80%` alpha-normalized equation similarity (renamed variables, shuffled terms, tweaked coefficients, or split equations among `e <= 0.5` papers) within each stance (`aff` / `ref`) into a single cluster `C`.
+* Group duplicate, syndicated, or copied sources sharing the same canonical parent organization, `>=70%` word-level Jaccard overlap, `>=15%` `zlib` compression similarity (`1 - NCD`), or `>=80%` alpha-normalized equation similarity (renamed variables, shuffled terms, tweaked coefficients, or split equations among `e <= 0.5` papers) within each stance (`aff` / `ref`) into a single cluster `C`.
 * Score each cluster by **`max(e_eff)`** (ignoring `e = 0.0` noise). Twenty outlets repeating one press release equal `1.0` signal, never `20.0`, and spam copies cannot dilute a clean primary receipt.
 
 ---
 
 ## Rule 4: Multi-Hop Defeat Closure (`D* = lfp(D)`)
 * If an `e = 1.0` primary record explicitly repeals, overturns, or refutes an earlier record (`defeats`), prune the defeated record before summing evidence. If a third `e = 1.0` record overturns the second, reinstate the first.
+* Documented defeats against secondary sources (`e <= 0.5`) permanently update canonical domain track-record memory (`LivingFactCell`), while primary statutory/judicial repeals (`e = 1.0` defeating `e = 1.0`) never penalize primary institutions.
 
 ---
 
 ## Rule 5: Deterministic Subjective Logic Math (`b_T + b_F + u = 1`)
-Compute belief masses using `κ = 0.8` and `p_rel = 0.98` (with decay `d(t_age) = 1.0` for settled records `is_settled = True`, or `exp(-t_age / 365)` for ongoing claims):
+Compute belief masses using `κ = 0.8` and `p_rel = 0.98` (with decay `d(t_age) = 1.0` for settled records `is_settled = True`, or `exp(-t_age / 365)` for ongoing claims, and multiplicative track-record reliability `e_eff(i) = e_i * P_topic * P_global` over year/quarter-normalized topic keys):
 * `S⁺ = ∑_{C ∈ C⁺} max_{i ∈ C} e_eff(i)` | `S⁻ = ∑_{C ∈ C⁻} max_{j ∈ C} e_eff(j)` | `S_tot = S⁺ + S⁻`
 * **Zero-Receipt Halt:** If `S_tot == 0`, stop immediately and return `UNPROVEN` (`b_T = 0.0000`, `b_F = 0.0000`, `u = 1.0000`).
 * Otherwise:
@@ -52,9 +55,9 @@ Compute belief masses using `κ = 0.8` and `p_rel = 0.98` (with decay `d(t_age) 
 
 ---
 
-## Rule 7: Required Output Receipt
+## Rule 7: Required Output Receipt & Clerk Lock
 Every protocol evaluation must report:
 1. **Verdict (`V`):** `TRUE`, `FALSE`, `PARTIAL`, `CONTESTED`, or `UNPROVEN`
 2. **Exact Masses:** `b_T`, `b_F`, `u`, `JSD`, `sycophancy_blocked`, and `retrieval_skewed`
 3. **Dual-Hypothesis Queries Executed:** Exact `Q_aff` and `Q_ref` search queries run (or explicit note if user-supplied documents only)
-4. **Primary Receipts Cited:** Exact `e = 1.0` / `e = 0.5` sources used per stance (and explicit note of any claims discarded as `e = 0.0`).
+4. **Primary Receipts Cited & Clerk Lock:** Exact `e = 1.0` / `e = 0.5` sources used per stance (and any claims discarded as `e = 0.0`), with every summary sentence citing `[DOC_X]` and using only verbatim numbers, signs, units, and consonant/syllable-matched words from retrieved documents.
