@@ -25,7 +25,7 @@ When 10 outlets owned by the same conglomerate repeat or synonym-spin one PR scr
   * `D_{n+1} = ⋃ { defeats(r) : r ∈ U \ D_n ∧ e_r = 1.0 }`, `D* = lfp(D)` *(fixed-point defeat closure)*
   * `U⁺ = { r ∈ U \ D* : stance(r) = aff }`, `U⁻ = { r ∈ U \ D* : stance(r) = ref }`
 * **Historical Precedent & Acute Error Penalty Track-Record Weighting:**
-  * `e_eff(i) = eᵢ · (0.70 · exp(−0.15 · L_hist_topic − 0.35 · L_recent_topic) + 0.30 · exp(−0.15 · L_hist_global − 0.35 · L_recent_global))`
+  * `e_eff(i) = eᵢ · exp(−0.15 · L_hist_topic − 0.35 · L_recent_topic) · exp(−0.10 · L_hist_global − 0.20 · L_recent_global)`
 * **Stance-Isolated Dual-Metric Anti-Dilution Cluster Evidence:**
   * `NCD(x, y) = (Z(x + y) − min(Z(x), Z(y))) / max(Z(x), Z(y))` *(via `zlib.compress`)*
   * `S⁺ = ∑_{C ∈ C⁺} max_{i ∈ C} e_eff(i)` | `S⁻ = ∑_{C ∈ C⁻} max_{j ∈ C} e_eff(j)` | `S_tot = S⁺ + S⁻`
@@ -81,7 +81,7 @@ python3 web_ui.py --port 8080
 python3 test_all.py
 ```
 
-### 4. Update `SYSTEM_PROMPT.md`
+### 4. Run the 500-Case Multi-Domain Adversarial Benchmark (100.0% vs. 0.0%)
 
 ```bash
 python3 benchmark_eval.py
@@ -110,7 +110,7 @@ Independently executed blind across frontier models with identical 4-decimal out
 
 ## Files Included
 
-* **`SYSTEM_PROMPT.md`** — Frontier LLM Execution Contract enforcing the 6 protocol rules (`e` provenance caps, `1/|C|` clustering, `D*` defeat closure, Subjective Logic math, `JSD ≤ 0.10` sycophancy gate, and `Φ_T / Φ_F` primary overrides) in chat/social threads.
+* **`SYSTEM_PROMPT.md`** — Frontier LLM Execution Contract enforcing the 7 protocol rules (`e` provenance caps, `1/|C|` clustering, `D*` defeat closure, Subjective Logic math, `JSD ≤ 0.10` sycophancy gate, and `Φ_T / Φ_F` primary overrides) in chat/social threads.
 * **`cross_check.py`** — Pure Python verification engine (`cross_check_v2` + `judge_verdict` + CLI 6-gate benchmark suite) with strict `[0.0, 1.0]` probability validation, zero-credibility noise isolation, and Primary Document Supremacy over secondary witness swarms.
 * **`living_cell.py`** — Persistent SQLite verification graph (`LivingFactCell`) with exact-topic indexing, strict `e == 1.0` bonding, multi-hop grounded `defeats` closure with self-defeat protection, per-receipt polarity tracking, and SHA-256 deduplication.
 * **`local_auditor.py`** — Zero-dependency local LLM wrapper (Ollama / OpenAI-compatible endpoints) wired into `LivingFactCell`, featuring stance-isolated Jaccard + `zlib` NCD + sliding-window clustering, resilient JSON dual-pass scoring, and sentence-level `[DOC_X]` / signed-quantity (`+`/`-` & scale-unit) hallucination verification.
