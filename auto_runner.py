@@ -150,6 +150,29 @@ def build_dual_hypothesis_queries(question, model="llama3.1"):
     return {"aff": aff_q, "ref": ref_q}
 
 
+def _fetch_ddg_urls(search_query, max_urls=6):
+    """
+    3-tier self-healing search ladder:
+    1. Exact neutral hypothesis query
+    2. Core keyword + number distillation
+    3. Direct primary-domain fallback (site:gov OR site:courtlistener.com)
+    """
+    core_kw = _extract_core_keywords(search_query)
+    ladder = [search_query]
+    if core_kw and core_kw.lower() != search_query.lower():
+        ladder.append(core_kw)
+    if core_kw:
+        ladder.append(f"site:gov OR site:courtlistener.com {core_kw}")
+
+    merged = list()
+    for attempt_q in ladder:
+        for url in _query_search_backends(attempt_q, max_urls=max_urls):
+            if url not in merged:
+                merged.append(url)
+        if len(merged) >= max_urls:
+            break
+    return merged[:max_urls]
+
 def _extract_core_keywords(query):
     """Extracts high-signal keywords and numbers for query-ladder fallback retries."""
     stop = {"the", "and", "for", "with", "that", "this", "from", "was", "were", "did", "does", "have", "has", "are"}
