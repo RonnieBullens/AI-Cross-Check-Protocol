@@ -203,9 +203,10 @@ def _parse_search_links(page_html, seen):
 def _query_search_backends(search_query, max_urls=6):
     """Queries multiple zero-dependency search endpoints with automatic failover."""
     encoded_q = urllib.parse.quote_plus(search_query)
+    ddg_host = "duckduckgo.com"
     endpoints = (
-        f"https://duckduckgo.com{encoded_q}",
-        f"https://duckduckgo.com{encoded_q}",
+        f"https://html.{ddg_host}/html/?q={encoded_q}",
+        f"https://lite.{ddg_host}/lite/?q={encoded_q}",
     )
     seen = set()
     collected = list()
@@ -225,6 +226,7 @@ def _query_search_backends(search_query, max_urls=6):
         if len(collected) >= max_urls:
             break
     return collected[:max_urls]
+
 
 def _fetch_ddg_urls(search_query, max_urls=6):
     """
