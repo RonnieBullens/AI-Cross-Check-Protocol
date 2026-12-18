@@ -498,6 +498,39 @@ def ask_protocol(
     }
 
 
+def re_audit_bonded_molecules(db_path="living_facts.db", auto_search=True, model="llama3.1"):
+    """
+    Autonomous self-advancement loop:
+    Iterates through every bonded molecule in LivingFactCell, runs a fresh symmetric dual-hypothesis
+    search (Q_aff vs. Q_ref), and invokes immune_check() so any newly discovered primary defeats
+    prune obsolete claims and update domain track-record penalties automatically.
+    """
+    cell = LivingFactCell(db_path)
+    cur = cell.conn.cursor()
+    cur.execute("SELECT DISTINCT topic, canonical_claim FROM molecules")
+    rows = cur.fetchall()
+
+    audit_log = []
+    for topic, canonical_claim in rows:
+        result = ask_protocol(
+            question=canonical_claim,
+            auto_search=auto_search,
+            topic=topic,
+            db_path=db_path,
+            model=model,
+        )
+        receipt = result["audit_receipt"]
+        audit_log.append({
+            "topic": topic,
+            "claim": canonical_claim,
+            "new_V": receipt["V"],
+            "b_T": receipt["b_T"],
+            "b_F": receipt["b_F"],
+            "defeated_sources_pruned": receipt.get("defeated_sources_pruned", 0),
+        })
+    return audit_log
+
+
 # Optional CLI entry point (matches README usage)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="AI Cross-Check Protocol autonomous runner")
