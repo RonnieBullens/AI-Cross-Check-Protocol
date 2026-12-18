@@ -3,7 +3,7 @@ import re
 import urllib.request
 import zlib
 from cross_check import cross_check_v2, _clean_prob
-from living_cell import compute_source_hash
+from living_cell import compute_source_hash, resolve_defeated_hashes
 
 def jaccard_sim(text_a, text_b):
     """Word-level Jaccard similarity for exact/near-exact PR-script detection."""
@@ -31,10 +31,9 @@ def compression_sim(text_a, text_b):
 def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15):
     """
     Groups same-stance sources by shared parent_org, >=70% Jaccard overlap,
-    or >=15% compression pattern similarity into single 1/|C| clusters.
+    or >=15% compression pattern similarity into single anti-dilution clusters.
     Sources are sorted by a stable key first so clustering is order-independent.
     """
-    # Stable sort so greedy clustering is deterministic
     sources = sorted(
         sources,
         key=lambda s: (
@@ -79,6 +78,7 @@ def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15):
             src["text"],
             h,
             list(src.get("defeats", list())),
+            src.get("parent_org", assigned),
         ))
     return tagged
 
@@ -165,30 +165,59 @@ def audit_claim_local(
     topic=None,
     stored_polarity="aff",
     auto_bond=True,
+    dual_search_verified=True,
 ):
     """
     Full 4-layer local audit:
-    Stance-Isolated Cluster (Jaccard + NCD) -> Defeat Pruning -> Dual-Pass -> Math Gate -> Clerk.
+    Stance-Isolated Cluster (Jaccard + NCD) -> Grounded Defeat Pruning & Track-Record Weighting ->
+    Dual-Pass -> Math Gate -> Clerk.
     """
     clustered = auto_cluster_sources(sources)
 
-    aff_map = {h: (cid, e) for cid, e, stance, _, _, h, _ in clustered if stance == "aff"}
-    ref_map = {h: (cid, e) for cid, e, stance, _, _, h, _ in clustered if stance == "ref"}
-    defeated_hashes = {
-        dh for _, e, _, _, _, _, defeats in clustered if e == 1.0 for dh in defeats
+    def _eff_e(org, base_e):
+        if fact_cell is not None and topic:
+            return fact_cell.get_effective_weight(org, base_e, topic)
+        return base_e
+
+    records_by_hash = {
+        h: {
+            "source_hash": h,
+            "cluster_id": cid,
+            "parent_org": org,
+            "e": e,
+            "side": stance,
+            "defeats": defeats,
+        }
+        for cid, e, stance, _, _, h, defeats, org in clustered
+    }
+    defeated_hashes = resolve_defeated_hashes(list(records_by_hash.values()))
+    if fact_cell is not None and topic and defeated_hashes:
+        fact_cell._apply_defeat_penalties(records_by_hash, defeated_hashes, topic)
+
+    aff_map = {
+        h: (cid, _eff_e(org, e))
+        for cid, e, stance, _, _, h, _, org in clustered
+        if stance == "aff" and h not in defeated_hashes
+    }
+    ref_map = {
+        h: (cid, _eff_e(org, e))
+        for cid, e, stance, _, _, h, _, org in clustered
+        if stance == "ref" and h not in defeated_hashes
     }
 
     bonded_recalled = 0
     if fact_cell is not None and topic:
         mem = fact_cell.immune_check(topic, stored_polarity=stored_polarity, is_settled=is_settled)
         bonded_recalled = mem["bonded_molecules_recalled"]
+        defeated_hashes.update(
+            h for h in mem.get("aff_map", {}) if h in defeated_hashes
+        )
         for h, pair in mem["aff_map"].items():
-            aff_map.setdefault(h, pair)
+            if h not in defeated_hashes:
+                aff_map.setdefault(h, pair)
         for h, pair in mem["ref_map"].items():
-            ref_map.setdefault(h, pair)
-
-    aff_map = {h: v for h, v in aff_map.items() if h not in defeated_hashes}
-    ref_map = {h: v for h, v in ref_map.items() if h not in defeated_hashes}
+            if h not in defeated_hashes:
+                ref_map.setdefault(h, pair)
 
     aff = list(aff_map.values())
     ref = list(ref_map.values())
@@ -196,7 +225,7 @@ def audit_claim_local(
     active_clustered = [item for item in clustered if item[5] not in defeated_hashes]
     receipt_block = "\n".join(
         f"[{doc_id}] (e={e}, stance={stance}): {text}"
-        for _, e, stance, doc_id, text, _, _ in active_clustered
+        for _, e, stance, doc_id, text, _, _, _ in active_clustered
     )
 
     p_raw = call_local_llm(
@@ -216,7 +245,13 @@ def audit_claim_local(
     pass_q = _parse_belief_json(q_raw)
 
     verdict = cross_check_v2(
-        aff, ref, t_age=t_age, is_settled=is_settled, pass_p=pass_p, pass_q=pass_q
+        aff,
+        ref,
+        t_age=t_age,
+        is_settled=is_settled,
+        pass_p=pass_p,
+        pass_q=pass_q,
+        dual_search_verified=dual_search_verified,
     )
     verdict["unique_aff_sources"] = len(aff_map)
     verdict["unique_ref_sources"] = len(ref_map)
@@ -252,8 +287,8 @@ def audit_claim_local(
     if auto_bond and fact_cell is not None and topic and verdict["V"] in ("TRUE", "FALSE"):
         target_stance = "aff" if verdict["V"] == "TRUE" else "ref"
         bond_docs = [
-            {"cluster_id": cid, "e": e, "text": text}
-            for cid, e, stance, _, text, _, _ in active_clustered
+            {"cluster_id": cid, "parent_org": org, "e": e, "text": text}
+            for cid, e, stance, _, text, _, _, org in active_clustered
             if stance == target_stance and e == 1.0
         ]
         if len(bond_docs) >= 2:
