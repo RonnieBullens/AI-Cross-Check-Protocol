@@ -5,6 +5,34 @@ import zlib
 from cross_check import cross_check_v2, _clean_prob
 from living_cell import compute_source_hash, resolve_defeated_hashes
 
+_NEG_REVERSAL_TOKENS = {
+    "not", "never", "no", "none", "neither", "nor", "without",
+    "vacated", "overturned", "repealed", "dismissed", "denied",
+    "unconstitutional", "invalidated", "voided", "rejected",
+}
+
+def has_stance_polarity_conflict(claim, quote, tagged_stance):
+    """Quarantines quotes where one text carries an explicit reversal/negation token and the other does not."""
+    if tagged_stance != "aff":
+        return False
+    c_words = set(re.findall(r"\w+", claim.lower()))
+    q_words = set(re.findall(r"\w+", quote.lower()))
+    return bool(c_words & _NEG_REVERSAL_TOKENS) != bool(q_words & _NEG_REVERSAL_TOKENS)
+
+def _syllable_fingerprint(word):
+    """Returns (consonant_skeleton, hand_clap_syllable_count) for words >= 5 chars."""
+    w = re.sub(r"[^a-z]", "", word.lower())
+    if len(w) < 5:
+        return None
+    skeleton = re.sub(r"[aeiouy]", "", w)
+    if len(skeleton) < 2:
+        return None
+    vowels = re.findall(r"[aeiouy]+", w)
+    count = len(vowels)
+    if w.endswith("e") and not w.endswith(("le", "ee", "ie", "oe", "ue")) and count > 1:
+        count -= 1
+    return skeleton, max(1, count)
+
 def jaccard_sim(text_a, text_b):
     """Word-level Jaccard similarity for exact/near-exact PR-script detection."""
     wa = set(re.findall(r"\w+", text_a.lower()))
@@ -97,6 +125,7 @@ def verify_clerk_output(response_text, allowed_docs):
     1. Rejects unknown [DOC_X] citations.
     2. Enforces sentence-level [DOC_X] citation coverage.
     3. Rejects any numeric figure (including sign and unit) not found verbatim in retrieved docs.
+    4. Rejects consonant-skeleton + hand-clap syllable word swaps (e.g. indicted vs indicated).
     """
     if not response_text or not response_text.strip():
         return False, "Empty clerk response"
@@ -121,6 +150,17 @@ def verify_clerk_output(response_text, allowed_docs):
     hallucinated_nums = resp_nums - allowed_nums
     if hallucinated_nums:
         return False, f"Unverified numbers detected: {hallucinated_nums}"
+
+    src_syllables = {}
+    for w in re.findall(r"[a-zA-Z]{5,}", allowed_corpus):
+        fp = _syllable_fingerprint(w)
+        if fp:
+            src_syllables.setdefault(fp[0], set()).add(fp[1])
+    for w in re.findall(r"[a-zA-Z]{5,}", cleaned_resp):
+        fp = _syllable_fingerprint(w)
+        if fp and fp[0] in src_syllables and fp[1] not in src_syllables[fp[0]]:
+            return False, f"Syllable/word-swap mismatch detected on '{w}'"
+
     return True, "VERIFIED"
 
 def _parse_belief_json(raw_text):
@@ -170,11 +210,13 @@ def audit_claim_local(
     """
     Full 4-layer local audit:
     Stance-Isolated Cluster (Jaccard + NCD) -> Grounded Defeat Pruning & Track-Record Weighting ->
-    Dual-Pass -> Math Gate -> Clerk.
+    Morphological Quarantine -> Dual-Pass -> Math Gate -> Clerk.
     """
     clustered = auto_cluster_sources(sources)
 
-    def _eff_e(org, base_e):
+    def _eff_e(org, base_e, text, stance):
+        if has_stance_polarity_conflict(claim, text, stance):
+            return 0.0
         if fact_cell is not None and topic:
             return fact_cell.get_effective_weight(org, base_e, topic)
         return base_e
@@ -195,13 +237,13 @@ def audit_claim_local(
         fact_cell._apply_defeat_penalties(records_by_hash, defeated_hashes, topic)
 
     aff_map = {
-        h: (cid, _eff_e(org, e))
-        for cid, e, stance, _, _, h, _, org in clustered
+        h: (cid, _eff_e(org, e, text, stance))
+        for cid, e, stance, _, text, h, _, org in clustered
         if stance == "aff" and h not in defeated_hashes
     }
     ref_map = {
-        h: (cid, _eff_e(org, e))
-        for cid, e, stance, _, _, h, _, org in clustered
+        h: (cid, _eff_e(org, e, text, stance))
+        for cid, e, stance, _, text, h, _, org in clustered
         if stance == "ref" and h not in defeated_hashes
     }
 
