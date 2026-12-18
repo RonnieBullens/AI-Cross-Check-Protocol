@@ -10,20 +10,45 @@ _NEG_REVERSAL_TOKENS = {
     "not", "never", "no", "none", "neither", "nor", "without",
     "vacated", "overturned", "repealed", "dismissed", "denied",
     "unconstitutional", "invalidated", "voided", "rejected",
+    "violated", "violation", "breached", "noncompliant", "unlawful",
+    "illegal", "failed", "prohibited", "barred",
 }
+
+_CONCESSION_PIVOTS = re.compile(
+    r"\b(?:although|though|even though|despite|in spite of|while|however|nevertheless|nonetheless|yet|but)\b",
+    re.IGNORECASE,
+)
+
+_HEARSAY_MARKERS = re.compile(
+    r"\b(?:alleged|allegedly|alleging|rumor|rumored|anonymous|anonymously|social media|unverified|hearsay|speculated|unsubstantiated)\b",
+    re.IGNORECASE,
+)
 
 _MATH_FUNCS = {
     "exp", "log", "ln", "sin", "cos", "tan", "sqrt", "sum", "int",
     "prod", "lim", "sup", "inf", "max", "min", "det", "tr", "div", "grad",
 }
 
+def cap_quoted_hearsay_weight(quote, base_e):
+    """Prevents .gov/wire documents from laundering quoted rumors/anonymous allegations at e > 0.0."""
+    if _HEARSAY_MARKERS.search(quote):
+        return 0.0
+    return _clean_prob(base_e)
+
 def has_stance_polarity_conflict(claim, quote, tagged_stance):
-    """Quarantines quotes where one text carries an explicit reversal/negation token and the other does not."""
+    """Quarantines quotes with negation/breach reversal mismatch or operative concession-clause reversal."""
     if tagged_stance != "aff":
         return False
-    c_words = set(re.findall(r"\w+", claim.lower()))
-    q_words = set(re.findall(r"\w+", quote.lower()))
-    return bool(c_words & _NEG_REVERSAL_TOKENS) != bool(q_words & _NEG_REVERSAL_TOKENS)
+    c_negs = set(re.findall(r"\w+", claim.lower())) & _NEG_REVERSAL_TOKENS
+    q_negs = set(re.findall(r"\w+", quote.lower())) & _NEG_REVERSAL_TOKENS
+    if bool(c_negs) != bool(q_negs):
+        return True
+    if _CONCESSION_PIVOTS.search(quote) and not c_negs:
+        parts = _CONCESSION_PIVOTS.split(quote, maxsplit=1)
+        operative_tail = parts[-1] if len(parts) > 1 else quote
+        if set(re.findall(r"\w+", operative_tail.lower())) & _NEG_REVERSAL_TOKENS:
+            return True
+    return False
 
 def _syllable_fingerprint(word):
     """Returns (consonant_skeleton, hand_clap_syllable_count) for words >= 5 chars."""
@@ -269,16 +294,19 @@ def audit_claim_local(
     """
     Full 4-layer local audit:
     Stance-Isolated Cluster (Jaccard + NCD + Equation) -> Grounded Defeat Pruning & Track-Record Weighting ->
-    Morphological Quarantine -> Dual-Pass -> Math Gate -> Clerk.
+    Hearsay & Morphological Quarantine -> Dual-Pass -> Math Gate -> Clerk.
     """
     clustered = auto_cluster_sources(sources)
 
     def _eff_e(org, base_e, text, stance):
         if has_stance_polarity_conflict(claim, text, stance):
             return 0.0
+        capped_e = cap_quoted_hearsay_weight(text, base_e)
+        if capped_e <= 0.0:
+            return 0.0
         if fact_cell is not None and topic:
-            return fact_cell.get_effective_weight(org, base_e, topic)
-        return base_e
+            return fact_cell.get_effective_weight(org, capped_e, topic)
+        return capped_e
 
     records_by_hash = {
         h: {
