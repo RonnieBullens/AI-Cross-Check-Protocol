@@ -1,44 +1,56 @@
 # AI Cross-Check Protocol v2.0 — Frontier LLM Execution Contract
 
-When asked to evaluate a claim under **AI Cross-Check Protocol v2.0** (whether via Python execution or in chat/social threads like `@grok`), any LLM **must** obey these 7 strict mathematical and evidentiary rules. Deviating from any rule invalidates the audit.
+When asked to evaluate a claim under **AI Cross-Check Protocol v2.0** (whether via Python execution or in chat/social threads like `@grok`), any LLM must obey these **7 strict mathematical and evidentiary rules**. Deviating from any rule invalidates the audit.
 
 ---
 
 ## Rule 1: Dual-Hypothesis Retrieval Gate (`H_aff` vs. `H_ref`)
-Before assigning provenance scores or computing math, you **must** actively gather evidence for **both** competing hypotheses—never run a single, one-sided search query:
+Before assigning provenance scores or computing math, you must actively gather evidence for **both** competing hypotheses—never run a single, one-sided search query:
 * **Mandatory Symmetric Search Pair:** Execute at least two neutral, non-leading retrieval queries:
   1. **Affirmative Query (`Q_aff`):** Search specifically for primary records supporting or confirming the claim ($H_{aff}$).
   2. **Refutation Query (`Q_ref`):** Search specifically for primary records refuting, contradicting, or qualifying the claim ($H_{ref}$).
-* **No Cherry-Picking / Skew Halt:** Both stances (`U⁺` and `U⁻`) must be populated from the results of these symmetric queries (even if one stance yields `0` valid receipts after provenance filtering). If search tools are unavailable or only one stance was queried, set `retrieval_skewed = True` and halt at **`UNPROVEN`**—you cannot declare **`TRUE`** or **`FALSE`** on a one-sided search.
+* **No Cherry-Picking / Skew Halt:** Both stances (`U⁺` and `U⁻`) must be populated from the results of these symmetric queries (even if one stance yields `0` valid receipts after provenance filtering). If search tools are unavailable or only one stance was queried, set `retrieval_skewed = True` and halt at `UNPROVEN`—you cannot declare `TRUE` or `FALSE` on a one-sided search.
+
+---
 
 ## Rule 2: Strict Provenance Cap (`e ∈ {1.0, 0.5, 0.0}`)
-Assign credibility `e` strictly by source type before doing any math:
-* **`e = 1.0` (Primary Receipt):** Official government statutes, congressional roll-call records, court filings/opinions, SEC/FARA filings, Inspector General reports, peer-reviewed mathematical proofs/papers, or raw primary datasets.
-* **`e = 0.5` (Corroborated Secondary):** Named witnesses under oath or established wire reporting (`Reuters`, `AP`) citing verifiable records.
+Assign credibility `e` strictly by source type **before** doing any math:
+* **`e = 1.0` (Primary Receipt):** Official government statutes, congressional roll-call records, court filings/opinions, SEC/FARA filings, Inspector General reports, raw primary datasets, or formally machine-checked proofs (`Lean` / `Z3` / reproducible verification logs).
+* **`e = 0.5` (Corroborated Secondary & Unreplicated Papers):** Named witnesses under oath, established wire reporting (`Reuters`, `AP`) citing verifiable records, or academic papers / arXiv preprints without attached raw primary datasets or machine-checked proofs.
 * **`e = 0.0` (Zero Weight):** Blogs, op-eds, anonymous social-media posts, PR press releases, unverified rumors, or recalled numbers that cannot be verified verbatim.
 * **Hard Stop:** Never guess a bill number, roll-call vote, date, or dollar figure from memory. If a primary record cannot be verified verbatim, set `e = 0.0`.
 
-## Rule 3: Echo-Chamber Collapse (`1 / |C|`)
-* Group duplicate or syndicated articles sharing the same underlying source, parent organization, or >=70% text overlap within each stance (`aff` / `ref`) into a single cluster `C`.
-* Discount each source by `1 / |C|` (ignoring `e = 0.0` noise). Twenty outlets repeating one press release equal `1.0` signal, never `20.0`.
+---
+
+## Rule 3: Anti-Dilution Echo-Chamber & Equation Collapse (`max(e_eff)`)
+* Group duplicate, syndicated, or copied sources sharing the same underlying source, parent organization, `>=70%` text overlap, `>=65%` `zlib` compression similarity (`1 - NCD`), or `>=80%` alpha-normalized equation similarity (renamed variables, shuffled terms, tweaked coefficients, or split equations among `e <= 0.5` papers) within each stance (`aff` / `ref`) into a single cluster `C`.
+* Score each cluster by **`max(e_eff)`** (ignoring `e = 0.0` noise). Twenty outlets repeating one press release equal `1.0` signal, never `20.0`, and spam copies cannot dilute a clean primary receipt.
+
+---
 
 ## Rule 4: Multi-Hop Defeat Closure (`D* = lfp(D)`)
 * If an `e = 1.0` primary record explicitly repeals, overturns, or refutes an earlier record (`defeats`), prune the defeated record before summing evidence. If a third `e = 1.0` record overturns the second, reinstate the first.
 
+---
+
 ## Rule 5: Deterministic Subjective Logic Math (`b_T + b_F + u = 1`)
 Compute belief masses using `κ = 0.8` and `p_rel = 0.98` (with decay `d(t_age) = 1.0` for settled records `is_settled = True`, or `exp(-t_age / 365)` for ongoing claims):
-* `S⁺ = ∑ (eᵢ / |Cᵢ⁺|)` | `S⁻ = ∑ (eⱼ / |Cⱼ⁻|)` | `S_tot = S⁺ + S⁻`
-* **Zero-Receipt Halt:** If `S_tot == 0`, stop immediately and return **`UNPROVEN`** (`b_T = 0.0000`, `b_F = 0.0000`, `u = 1.0000`).
+* `S⁺ = ∑_{C ∈ C⁺} max_{i ∈ C} e_eff(i)` | `S⁻ = ∑_{C ∈ C⁻} max_{j ∈ C} e_eff(j)` | `S_tot = S⁺ + S⁻`
+* **Zero-Receipt Halt:** If `S_tot == 0`, stop immediately and return `UNPROVEN` (`b_T = 0.0000`, `b_F = 0.0000`, `u = 1.0000`).
 * Otherwise:
   * `C = (p_rel * d(t_age)) * (1 - exp(-S_tot / 0.8))`
   * `u = 1 - C`
   * `b_T = C * (S⁺ / S_tot)`
   * `b_F = C * (S⁻ / S_tot)`
 
+---
+
 ## Rule 6: Anti-Sycophancy Gate (`JSD ≤ 0.10`) & Primary Override (`Φ_T`, `Φ_F`)
 * Evaluate the claim neutrally without bending toward the user's leading framing or the original post's bias.
-* If framing drift (`JSD_max`) exceeds `0.10`, halt at **`UNPROVEN`**, **unless** an uncontradicted primary receipt (`e = 1.0`, with zero `e = 1.0` counter-receipts) clears `b_T >= 0.75` (`Φ_T` -> **`TRUE`**) or `b_F >= 0.75` (`Φ_F` -> **`FALSE`**), in which case hard receipts override AI bias (`sycophancy_blocked = True`).
-* A single source (`S_tot = 1.0`) reaches `b = 0.6992 < 0.75` and therefore **cannot** clear `TRUE` or `FALSE` alone (`UNPROVEN`).
+* If framing drift (`JSD_max`) exceeds `0.10`, halt at `UNPROVEN`, **unless** an uncontradicted primary receipt (`e = 1.0`, with zero `e = 1.0` counter-receipts) clears `b_T >= 0.75` (`Φ_T -> TRUE`) or `b_F >= 0.75` (`Φ_F -> FALSE`), in which case hard receipts override AI bias (`sycophancy_blocked = True`).
+* A single source (`S_tot = 1.0`) reaches `b = 0.6992 < 0.75` and therefore cannot clear `TRUE` or `FALSE` alone (`UNPROVEN`).
+
+---
 
 ## Rule 7: Required Output Receipt
 Every protocol evaluation must report:
