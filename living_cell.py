@@ -33,23 +33,26 @@ def canonicalize_org(org):
 
 
 def resolve_defeated_hashes(records):
+def resolve_defeated_hashes(records):
     """
     Multi-hop grounded defeat closure (Dung-style grounded semantics).
+    - Only e == 1.0 primary receipts can launch defeats; any record (e <= 1.0) can be defeated.
     - Self-attacks are ignored.
-    - Iteratively accepts unattacked primaries and removes everything they defeat.
-    - Anything not in the final grounded extension is defeated/pruned.
+    - Iteratively accepts unattacked records and removes everything they defeat.
     - Cycles (mutual defeat) -> both pruned.
     - Chain C defeats B defeats A -> only B is pruned (A is reinstated).
     """
-    primaries = [r for r in records if _clean_prob(r.get("e", 0.0)) == 1.0]
-    if not primaries:
+    if not records:
         return set()
 
-    all_hashes = {r["source_hash"] for r in primaries}
+    all_hashes = {r["source_hash"] for r in records}
     attacks = {}
-    for r in primaries:
+    for r in records:
         h = r["source_hash"]
-        attacks[h] = {d for d in r.get("defeats", []) if d != h and d in all_hashes}
+        if _clean_prob(r.get("e", 0.0)) == 1.0:
+            attacks[h] = {d for d in r.get("defeats", []) if d != h and d in all_hashes}
+        else:
+            attacks[h] = set()
 
     accepted = set()
     remaining = set(all_hashes)
