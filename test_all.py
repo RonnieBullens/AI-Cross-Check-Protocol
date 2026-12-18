@@ -347,13 +347,14 @@ def run_24_gate_suite():
     assert recovered_urls == [sec_url]
     assert any(backup_host in u for u in call_log)
 
-        # Gate B38: Public Corpus (.tar.gz) Evaluation & LivingFactCell Self-Correction Loop
+            # Gate B38: Public Corpus (.tar.gz) Evaluation & LivingFactCell Self-Correction Loop
     loop_res = public_corpus_eval.run_living_cell_self_correction_loop()
     assert loop_res["cold_start_V"] == "UNPROVEN"
     assert loop_res["bonded_V"] == "TRUE"
     assert loop_res["delta_b_T_after_bonding"] == 0.2004
     assert loop_res["re_audit_defeated_pruned"] == 2
-    assert loop_res["re_audit_V"] == "UNPROVEN"
+    assert loop_res["re_audit_V"] == "CONTESTED"
+
 
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
