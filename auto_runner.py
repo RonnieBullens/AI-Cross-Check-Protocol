@@ -109,8 +109,6 @@ def extract_top_bm25_windows(query, full_text, window_words=180, stride=90, top_
 
 def _infer_provenance(source_label):
     low = source_label.lower().strip()
-def _infer_provenance(source_label):
-    low = source_label.lower().strip()
     if low.startswith(("http://", "https://")):
         parsed = urllib.parse.urlparse(low)
         host = (parsed.hostname or "").lower()
@@ -123,15 +121,6 @@ def _infer_provenance(source_label):
         ):
             return 0.5, org
         return 0.0, org
-
-    norm_path = low.replace(chr(92), "/")
-    org = pathlib.Path(source_label).stem.lower()
-    if any(k in norm_path for k in ("/primary/", "statute", "docket", "sec.gov", "doj.gov", "uscourts")):
-        return 1.0, org
-    if any(k in norm_path for k in ("/wire/", "reuters", "apnews", "witness", "transcript")):
-        return 0.5, org
-    return 0.0, org
-
 
     norm_path = low.replace(chr(92), "/")
     org = pathlib.Path(source_label).stem.lower()
@@ -307,13 +296,14 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
             continue
 
         structured_sources.append({
-
+        structured_sources.append({
             "id": f"DOC_{idx}",
             "parent_org": item["parent_org"],
             "stance": stance,
-            "e": item["max_e"],
+            "e": local_auditor.cap_quoted_hearsay_weight(quote, item["max_e"]),
             "text": quote,
         })
+
     return structured_sources
 
 
