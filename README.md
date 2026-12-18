@@ -8,8 +8,8 @@ When 10 outlets owned by the same conglomerate repeat or synonym-spin one PR scr
 
 ## Core Architecture (7 Rules)
 
-1. **Dual-Hypothesis Retrieval Gate (`Q_aff` vs. `Q_ref`):** Before scoring evidence or running math, `auto_runner.py` and `SYSTEM_PROMPT.md` execute a bounded symmetric search pair—one query steelmanning the affirmative hypothesis (`Q_aff`) and one steelmanning the refutation hypothesis (`Q_ref`)—logging both in a `retrieval_audit` receipt and halting at `UNPROVEN` if `dual_search_verified=False`.
-2. **Kill Echo Chambers (`max(e_eff)` Anti-Dilution Stance-Isolated Clustering):** 2. **Kill Echo Chambers & Plagiarized Math (`max(e_eff)` Stance-Isolated Clustering):** Outlets or papers sharing canonical ownership, `>=70%` word-level Jaccard overlap, `>=15%` `zlib` Normalized Compression Similarity (`1 - NCD`), or `>=80%` alpha-normalized equation overlap (among `e <= 0.5` preprints) are grouped within each stance (`aff` / `ref`) and scored by `max(e_eff)` per cluster.
+1. **Dual-Hypothesis Retrieval Gate (`Q_aff` vs. `Q_ref`):** Before scoring evidence or running math, `auto_runner.py` and `SYSTEM_PROMPT.md` execute a bounded symmetric search pair—one query steelmanning the affirmative hypothesis (`Q_aff`) and one steelmanning the refutation hypothesis (`Q_ref`)—logging both in a `retrieval_audit` receipt and halting at `UNPROVEN` if `dual_search_verified=False`, backed by multi-endpoint failover and a 3-tier keyword/primary-domain query ladder.
+2. **Kill Echo Chambers (`max(e_eff)` Anti-Dilution Stance-Isolated Clustering):** Outlets or papers sharing canonical ownership, `>=70%` word-level Jaccard overlap, `>=15%` `zlib` Normalized Compression Similarity (`1 - NCD`), or `>=80%` alpha-normalized equation overlap (among `e <= 0.5` preprints) are grouped within each stance (`aff` / `ref`) and scored by `max(e_eff)` per cluster.
 3. **Demand Primary Receipts, Quarantine Hearsay & Enforce Multi-Hop Defeats:** Primary records and machine-checked proofs score `1.0`; sworn witnesses, wire services, and unreplicated preprints (`arxiv.org`) score `0.5`; blogs, rumors, quoted social-media allegations (even inside `.gov` transcripts), and operative concession-clause contradictions score `0.0`. Verified primary receipts (`e = 1.0`) resolve directed `defeats` chains via fixed-point grounded closure prior to summation.
 4. **Protect Settled History & Multiplicative Track Records (`is_settled` & `org_precedent`):** Single sources cannot clear decision thresholds (`κ = 0.8`), ongoing claims decay (`τ = 365` days), and closed archives (`is_settled = True`) persist permanently. `LivingFactCell` canonicalizes root domains and year/quarter-stripped topic slugs while applying multiplicative penalties (`P_topic * P_global`) to defeated secondary outlets without penalizing statutory/judicial repeals.
 5. **Catch AI Sycophancy & Enforce Primary Overrides (`JSD ≤ 0.10`):** Evaluates evidence under both Affirmative (`P`) and Refutation (`Q`) framings against the primary-evidence vector `E = (b_F, b_T, u)`. If framing drift exceeds `0.10`, the verdict halts at `UNPROVEN`, unless uncontradicted primary documents (`e = 1.0`, with no `e = 1.0` primary counter-receipt) already clear `0.75`, in which case hard receipts overrule AI bias and flag `sycophancy_blocked = True`.
@@ -75,15 +75,17 @@ python3 auto_runner.py "Did the bill pass with 218 signatures?" --docs ./primary
 python3 web_ui.py --port 8080
 ```
 
-### 3. Run the Full 29-Gate Adversarial & ### 3. Run the Full 36-Gate Adversarial & Determinism Suite (Zero Dependencies)
+### 3. Run the Full 37-Gate Adversarial & Determinism Suite (Zero Dependencies)
 
 ```bash
 python3 test_all.py
 ```
 
-### 4. Update `SYSTEM_PROMPT.md
-python3 benchmark_eval.py
+### 4. Update `SYSTEM_PROMPT.md`
 
+```bash
+python3 benchmark_eval.py
+```
 
 ### 5. Run the Core 6-Gate Calibration Suite Standalone
 
@@ -112,10 +114,10 @@ Independently executed blind across frontier models with identical 4-decimal out
 * **`cross_check.py`** — Pure Python verification engine (`cross_check_v2` + `judge_verdict` + CLI 6-gate benchmark suite) with strict `[0.0, 1.0]` probability validation, zero-credibility noise isolation, and Primary Document Supremacy over secondary witness swarms.
 * **`living_cell.py`** — Persistent SQLite verification graph (`LivingFactCell`) with exact-topic indexing, strict `e == 1.0` bonding, multi-hop grounded `defeats` closure with self-defeat protection, per-receipt polarity tracking, and SHA-256 deduplication.
 * **`local_auditor.py`** — Zero-dependency local LLM wrapper (Ollama / OpenAI-compatible endpoints) wired into `LivingFactCell`, featuring stance-isolated Jaccard + `zlib` NCD + sliding-window clustering, resilient JSON dual-pass scoring, and sentence-level `[DOC_X]` / signed-quantity (`+`/`-` & scale-unit) hallucination verification.
-* **`auto_runner.py`** — End-to-end autonomous terminal CLI featuring pure-Python Okapi BM25 passage retrieval, `zlib` `.pdf` text extraction, HTML script/style stripping, exact hostname provenance verification, `--auto-search` receipt discovery, sentence-boundary verbatim quote locking, and plain-English answer synthesis.
+* **`auto_runner.py`** — End-to-end autonomous terminal CLI featuring pure-Python Okapi BM25 passage retrieval, `zlib` `.pdf` text extraction, HTML script/style stripping, exact hostname provenance verification, `--auto-search` multi-endpoint failover & 3-tier query ladder receipt discovery, sentence-boundary verbatim quote locking, and plain-English answer synthesis.
 * **`web_ui.py`** — Zero-dependency local HTTP browser UI (`http.server`) for running interactive claim audits and inspecting receipts visually.
 * **`benchmark_eval.py`** — 500-case multi-domain adversarial evaluation across 10 failure domains comparing unguarded LLM baseline behavior (`0.0%`) against deterministic `AI Cross-Check Protocol v2.0` rulings (`100.0%`).
-* **`test_all.py`** — Complete 29-gate automated regression, adversarial, and end-to-end LLM rescue test suite (`B1–B29`) verified via GitHub Actions CI across Python `3.10`, `3.12`, and `3.14`.
+* **`test_all.py`** — Complete 37-gate automated regression, adversarial, and end-to-end LLM rescue test suite (`B1–B37`) verified via GitHub Actions CI across Python `3.10`, `3.12`, and `3.14`.
 
 ---
 
@@ -127,3 +129,4 @@ This project is 100% free and open-source software under the **GNU Affero Genera
 
 ### Commercial Licensing
 For organizations, enterprises, or proprietary SaaS products seeking to integrate `AI Cross-Check Protocol` (`cross_check_v2`) into closed-source pipelines without AGPLv3 copyleft obligations, commercial license exceptions and custom integration support are available. Reach out via GitHub Issues or direct message on X (`@RonnieNapolis`) to inquire.
+```
