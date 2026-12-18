@@ -292,17 +292,20 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
 
         if not re.search(boundary_pattern, src_low):
             continue
+        
         if local_auditor.has_stance_polarity_conflict(question, quote, stance):
             continue
 
-                structured_sources.append({
+        structured_sources.append({
             "id": f"DOC_{idx}",
             "parent_org": item["parent_org"],
             "stance": stance,
             "e": local_auditor.cap_quoted_hearsay_weight(quote, item["max_e"]),
             "text": quote,
         })
+
     return structured_sources
+
 
 
 def ask_protocol(
