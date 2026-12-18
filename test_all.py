@@ -244,7 +244,40 @@ def run_24_gate_suite():
     assert urls[0] == gov_target
     assert q_used["aff"] == "bill passed congress" and q_used["ref"] == "bill failed congress"
 
-    return {"status": "ALL_30_GATES_PASSED", "gates_verified": 30, "benchmark_score": bench["protocol_score"]}
+    # Gate B31: Historical Precedent + Acute Error Penalty + Anti-Dilution Cluster Math
+    prec_cell = LivingFactCell(":memory:")
+    false_claim = "Subdomain outlet falsely reported agency bankruptcy."
+    court_proof = "Official bankruptcy court docket confirms zero filings exist."
+    h_false = compute_source_hash(false_claim)
+    prec_cell.immune_check(
+        "finance_audit",
+        new_aff_receipts=[{"cluster_id": "C_False", "parent_org": "badblog.com", "e": 0.5, "text": false_claim}],
+        new_ref_receipts=[{"cluster_id": "C_Court", "parent_org": "uscourts.gov", "e": 1.0, "text": court_proof, "defeats": [h_false]}],
+    )
+    # Sybil subdomain hop (badblog.com) is caught by root canonicalization and penalized immediately
+    penalized_e = prec_cell.get_effective_weight("badblog.com", 0.5, "finance_audit")
+    assert penalized_e < 0.38
+    # Anti-dilution cluster collapse preserves clean wire source even when 9 dirty spam copies cluster with it
+    dilute_test = cross_check_v2(
+        [("WireCluster", 0.5)] + [("WireCluster", penalized_e)] * 9,
+        list(),
+        is_settled=True,
+    )
+    assert dilute_test["b_T"] == 0.4554
+    # Primary statutory/judicial repeal (e=1.0 defeating e=1.0) does NOT penalize supreme court precedent
+    old_ruling = "Prior precedent allowed administrative deference."
+    new_ruling = "Loper Bright overruled prior administrative deference precedent."
+    prec_cell.immune_check(
+        "admin_law",
+        new_aff_receipts=[{"cluster_id": "SCOTUS_Old", "parent_org": "supremecourt.gov", "e": 1.0, "text": old_ruling}],
+        new_ref_receipts=[{"cluster_id": "SCOTUS_New", "parent_org": "supremecourt.gov", "e": 1.0, "text": new_ruling, "defeats": [compute_source_hash(old_ruling)]}],
+    )
+    assert prec_cell.get_effective_weight("supremecourt.gov", 1.0, "admin_law") == 1.0
+    # Unverified one-sided search halts at UNPROVEN
+    skewed_res = cross_check_v2([("SEC_1", 1.0), ("DOJ_2", 1.0)], list(), is_settled=True, dual_search_verified=False)
+    assert skewed_res["V"] == "UNPROVEN"
+
+    return {"status": "ALL_31_GATES_PASSED", "gates_verified": 31, "benchmark_score": bench["protocol_score"]}
 
 if __name__ == "__main__":
     print(json.dumps(run_24_gate_suite(), indent=2))
