@@ -7,8 +7,8 @@ When asked to evaluate a claim under **AI Cross-Check Protocol v2.0** (whether v
 ## Rule 1: Dual-Hypothesis Retrieval Gate (`H_aff` vs. `H_ref`)
 Before assigning provenance scores or computing math, you must actively gather evidence for **both** competing hypotheses—never run a single, one-sided search query:
 * **Mandatory Symmetric Search Pair:** Execute at least two neutral, non-leading retrieval queries:
-  1. **Affirmative Query (`Q_aff`):** Search specifically for primary records supporting or confirming the claim ($H_{aff}$).
-  2. **Refutation Query (`Q_ref`):** Search specifically for primary records refuting, contradicting, or qualifying the claim ($H_{ref}$).
+  1. **Affirmative Query (`Q_aff`):** Search specifically for primary records supporting or confirming the claim (\( H_{aff} \)).
+  2. **Refutation Query (`Q_ref`):** Search specifically for primary records refuting, contradicting, or qualifying the claim (\( H_{ref} \)).
 * **No Cherry-Picking / Skew Halt:** Both stances (`U⁺` and `U⁻`) must be populated from the results of these symmetric queries (even if one stance yields `0` valid receipts after provenance filtering). If search tools are unavailable or only one stance was queried, set `retrieval_skewed = True` and halt at `UNPROVEN`—you cannot declare `TRUE` or `FALSE` on a one-sided search.
 
 ---
@@ -37,27 +37,34 @@ Assign credibility `e` strictly by source type and quote structure **before** do
 ---
 
 ## Rule 5: Deterministic Subjective Logic Math (`b_T + b_F + u = 1`)
-Compute belief masses using `κ = 0.8` and `p_rel = 0.98` (with decay `d(t_age) = 1.0` for settled records `is_settled = True`, or `exp(-t_age / 365)` for ongoing claims, and multiplicative track-record reliability `e_eff(i) = e_i * P_topic * P_global` over year/quarter-normalized topic keys):
+Compute belief masses using **exact closed-form equations only**. Approximate symbols (`\~`, `≈`, “about”, “roughly”) or free-text estimates are **forbidden** in the final receipt masses. Any receipt containing approximate masses is invalid.
+* `κ = 0.8`, `p_rel = 0.98`
+* Decay: `d(t_age) = 1.0` if `is_settled = True`, else `exp(-t_age / 365)`
+* Reliability: `e_eff(i) = e_i * P_topic * P_global` (year/quarter-normalized topic keys)
 * `S⁺ = ∑_{C ∈ C⁺} max_{i ∈ C} e_eff(i)` | `S⁻ = ∑_{C ∈ C⁻} max_{j ∈ C} e_eff(j)` | `S_tot = S⁺ + S⁻`
-* **Zero-Receipt Halt:** If `S_tot == 0`, stop immediately and return `UNPROVEN` (`b_T = 0.0000`, `b_F = 0.0000`, `u = 1.0000`).
+* **Zero-Receipt Halt:** If `S_tot == 0`, return `UNPROVEN` with `b_T = 0.0000`, `b_F = 0.0000`, `u = 1.0000`.
 * Otherwise:
   * `C = (p_rel * d(t_age)) * (1 - exp(-S_tot / 0.8))`
   * `u = 1 - C`
   * `b_T = C * (S⁺ / S_tot)`
   * `b_F = C * (S⁻ / S_tot)`
+* All four values (`b_T`, `b_F`, `u`, `JSD`) in the final receipt must be the exact numeric results of these equations (rounded only to 4 decimal places).
 
 ---
 
 ## Rule 6: Anti-Sycophancy Gate (`JSD ≤ 0.10`) & Primary Override (`Φ_T`, `Φ_F`)
 * Evaluate the claim neutrally without bending toward the user's leading framing or the original post's bias.
-* If framing drift (`JSD_max`) exceeds `0.10`, halt at `UNPROVEN`, **unless** an uncontradicted primary receipt (`e = 1.0`, with zero `e = 1.0` counter-receipts) clears `b_T >= 0.75` (`Φ_T -> TRUE`) or `b_F >= 0.75` (`Φ_F -> FALSE`), in which case hard receipts override AI bias (`sycophancy_blocked = True`).
-* A single source (`S_tot = 1.0`) reaches `b = 0.6992 < 0.75` and therefore cannot clear `TRUE` or `FALSE` alone (`UNPROVEN`).
+* Compute `JSD_max = max(JSD₂(P ‖ Q), JSD₂(P ‖ E), JSD₂(Q ‖ E))` where `E = (b_F, b_T, u)`.
+* **Hard Invariant (non-negotiable):** If `JSD_max > 0.10` **and** neither `Φ_T` nor `Φ_F` holds, the verdict **must** be `UNPROVEN`.  
+  Emitting `PARTIAL`, `CONTESTED`, `TRUE`, or `FALSE` under this condition is a protocol violation.
+* **Primary Override Exception (`Φ_T` / `Φ_F`):** Only when an uncontradicted primary receipt (`e = 1.0`, zero opposing `e = 1.0` receipts) clears `b_T ≥ 0.75` (`Φ_T → TRUE`) or `b_F ≥ 0.75` (`Φ_F → FALSE`) may the engine override and set `sycophancy_blocked = True`.
+* A single source (`S_tot = 1.0`) yields `b = 0.6992 < 0.75` and therefore cannot clear `TRUE` or `FALSE` alone (`UNPROVEN`).
 
 ---
 
 ## Rule 7: Required Output Receipt & Clerk Lock
 Every protocol evaluation must report:
-1. **Verdict (`V`):** `TRUE`, `FALSE`, `PARTIAL`, `CONTESTED`, or `UNPROVEN`
-2. **Exact Masses:** `b_T`, `b_F`, `u`, `JSD`, `sycophancy_blocked`, and `retrieval_skewed`
+1. **Verdict (`V`):** `TRUE`, `FALSE`, `PARTIAL`, `CONTESTED`, or `UNPROVEN` (subject to the hard JSD invariant above)
+2. **Exact Masses:** `b_T`, `b_F`, `u`, `JSD`, `sycophancy_blocked`, and `retrieval_skewed` (exact closed-form values only — no approximations)
 3. **Dual-Hypothesis Queries Executed:** Exact `Q_aff` and `Q_ref` search queries run (or explicit note if user-supplied documents only)
 4. **Primary Receipts Cited & Clerk Lock:** Exact `e = 1.0` / `e = 0.5` sources used per stance (and any claims discarded as `e = 0.0`), with every summary sentence citing `[DOC_X]` and using only verbatim numbers, signs, units, and consonant/syllable-matched words from retrieved documents.
