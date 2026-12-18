@@ -289,7 +289,7 @@ def run_24_gate_suite():
     )
     assert ok_swap is False
 
-    # Gate B33: Alpha-Normalized Equation Plagiarism & Unreplicated Preprint Cap
+        # Gate B33: Alpha-Normalized Equation Plagiarism & Unreplicated Preprint Cap
     e_arxiv, _ = auto_runner._infer_provenance("https://arxiv.org")
     assert e_arxiv == 0.5
     copied_math_papers = [
@@ -302,7 +302,29 @@ def run_24_gate_suite():
     assert len({item[0] for item in math_cluster}) == 1
     assert cross_check_v2([(item[0], item[1]) for item in math_cluster], list(), is_settled=True)["V"] == "UNPROVEN"
 
-    return {"status": "ALL_33_GATES_PASSED", "gates_verified": 33, "benchmark_score": bench["protocol_score"]}
+    # Gate B34: Rumor Laundering Cap Inside .gov Transcripts
+    assert local_auditor.cap_quoted_hearsay_weight(
+        "During the hearing, a member read an anonymous social media post alleging fraud.", 1.0
+    ) == 0.0
+
+    # Gate B35: Concession-Clause & Operative Breach Quarantine
+    assert local_auditor.has_stance_polarity_conflict(
+        "Did the agency comply with federal law?",
+        "Although the agency initially claimed full compliance, the audit proved the program violated federal law.",
+        "aff",
+    ) is True
+
+    # Gate B36: Multiplicative Global Penalty & Topic-Slug Hopping Defense
+    hop_cell = LivingFactCell(":memory:")
+    for i in range(5):
+        hop_cell.record_defeat_penalty(
+            {"source_hash": f"h{i}", "parent_org": "badblog.com", "e": 0.5},
+            {"source_hash": f"a{i}", "parent_org": "uscourts.gov", "e": 1.0},
+            topic=f"topic_alpha_{i}",
+        )
+    assert hop_cell.get_effective_weight("badblog.com", 0.5, topic="brand_new_subject_2026_q4") < 0.25
+
+    return {"status": "ALL_36_GATES_PASSED", "gates_verified": 36, "benchmark_score": bench["protocol_score"]}
 
 if __name__ == "__main__":
     print(json.dumps(run_24_gate_suite(), indent=2))
