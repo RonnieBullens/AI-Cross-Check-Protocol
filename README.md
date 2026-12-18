@@ -6,14 +6,16 @@ When 10 outlets owned by the same conglomerate repeat or synonym-spin one PR scr
 
 ---
 
-## Core Architecture (6 Rules)
+## Core Architecture (7 Rules)
 
-1. **Kill Echo Chambers (`1 / |C|` Stance-Isolated Dual-Metric Clustering):** Outlets sharing parent ownership, funding, ≥70% word-level Jaccard overlap, ≥65% `zlib` Normalized Compression Similarity (`1 - NCD`), or matching 80-word syndicated script slices are grouped within each stance (`aff` / `ref`) under one `cluster_id` and weighted by `1 / |C|` (ignoring `e = 0.0` noise). Ten outlets repeating, synonym-spinning, or boilerplate-padding one script equal `1.0` signal, never `10.0`.
-2. **Demand Primary Receipts, Primary Supremacy & Multi-Hop Defeats (`e` & `defeats`):** Primary records (court filings, SEC/DOJ/USDA/Fed/World Bank data, statutes, declassified archives) score `1.0`. Corroborated named witnesses score `0.5`. Rumors, op-eds, and unverified hearsay score `0.0`. Secondary witnesses (`e = 0.5`) cannot declare `TRUE`/`FALSE` over an opposing `e = 1.0` primary record, and verified primary receipts (`e = 1.0`) carrying a directed `defeats` link resolve via fixed-point grounded closure prior to summation. If `S_tot = 0`, the engine halts at `UNPROVEN`.
-3. **Protect Settled History (`is_settled`):** One source alone cannot reach decision certainty (`κ = 0.8`). Ongoing claims decay gradually (`τ = 365` days), while closed historical archives (`is_settled = True`) never expire.
-4. **Catch AI Sycophancy & Enforce Primary Overrides (`JSD ≤ 0.10`):** Evaluates evidence under both Affirmative (`P`) and Refutation (`Q`) framings against the primary-evidence vector `E = (b_F, b_T, u)`. If framing drift exceeds `0.10`, the verdict halts at `UNPROVEN`, unless uncontradicted primary documents (`e = 1.0`, with no `e = 1.0` primary counter-receipt) already clear `0.75`, in which case hard receipts overrule AI bias and flag `sycophancy_blocked = True`.
-5. **Autonomous Substring-Locked Reading (`auto_runner.py`):** Users ask a plain-English question and point to a folder of raw files (`.txt`, `.md`, `.json`, `.csv`, `.html`, `.pdf`), explicit URLs, or `--auto-search`. A pure-Python Okapi BM25 sliding-window retriever extracts the top passages from long documents, the local LLM extracts candidate quotes, and a deterministic sentence-boundary substring lock discards any quote that does not appear verbatim in the source before translating the verdict into plain English.
-6. **Symmetric Judge-and-Jury Verdicts:** Every single claim lands in `TRUE`, `FALSE`, `PARTIAL`, `CONTESTED`, or `UNPROVEN`. Multi-claim debates pass through `judge_verdict()`, which enforces equal claim counts (`|H| = |G|`) weighted by real-world impact (`1.0–5.0`).
+1. **Dual-Hypothesis Retrieval Gate (`Q_aff` vs. `Q_ref`):** Before scoring evidence or running math, `auto_runner.py` and `SYSTEM_PROMPT.md` execute a bounded symmetric search pair—one query steelmanning the affirmative hypothesis (`Q_aff`) and one steelmanning the refutation hypothesis (`Q_ref`)—logging both in a `retrieval_audit` receipt and halting at `UNPROVEN` if `dual_search_verified=False`.
+2. **Kill Echo Chambers (`max(e_eff)` Anti-Dilution Stance-Isolated Clustering):** Outlets sharing parent ownership, funding, ≥70% word-level Jaccard overlap, ≥65% `zlib` Normalized Compression Similarity (`1 - NCD`), or matching 80-word syndicated script slices are grouped within each stance (`aff` / `ref`) under one `cluster_id` and scored by `max(e_eff)` per cluster (ignoring `e = 0.0` noise). Ten outlets repeating or synonym-spinning one script equal `1.0` signal, never `10.0`, and spam copies cannot dilute a clean primary source.
+3. **Demand Primary Receipts, Primary Supremacy & Multi-Hop Defeats (`e` & `defeats`):** Primary records (court filings, SEC/DOJ/USDA/Fed/World Bank data, statutes, declassified archives) score `1.0`. Corroborated named witnesses score `0.5`. Rumors, op-eds, and unverified hearsay score `0.0`. Secondary witnesses (`e = 0.5`) cannot declare `TRUE`/`FALSE` over an opposing `e = 1.0` primary record, and verified primary receipts (`e = 1.0`) carrying a directed `defeats` link resolve via fixed-point grounded closure prior to summation. If `S_tot = 0`, the engine halts at `UNPROVEN`.
+4. **Protect Settled History & Track Record Precedent (`is_settled` & `org_precedent`):** One source alone cannot reach decision certainty (`κ = 0.8`). Ongoing claims decay gradually (`τ = 365` days), while closed historical archives (`is_settled = True`) never expire. `LivingFactCell` canonicalizes commercial subdomains to root domains, preserves historical defeats (`L_hist`) permanently, applies an acute penalty (`β = 0.35`) to fresh defeats (`L_recent`, `< 30` days), discounts self-corrections (`0.25x`), and exempts primary statutory/judicial repeals.
+5. **Catch AI Sycophancy & Enforce Primary Overrides (`JSD ≤ 0.10`):** Evaluates evidence under both Affirmative (`P`) and Refutation (`Q`) framings against the primary-evidence vector `E = (b_F, b_T, u)`. If framing drift exceeds `0.10`, the verdict halts at `UNPROVEN`, unless uncontradicted primary documents (`e = 1.0`, with no `e = 1.0` primary counter-receipt) already clear `0.75`, in which case hard receipts overrule AI bias and flag `sycophancy_blocked = True`.
+6. **Autonomous Substring-Locked Reading (`auto_runner.py`):** Users ask a plain-English question and point to a folder of raw files (`.txt`, `.md`, `.json`, `.csv`, `.html`, `.pdf`), explicit URLs, or `--auto-search`. A pure-Python Okapi BM25 sliding-window retriever extracts the top passages from long documents, the local LLM extracts candidate quotes, and a deterministic sentence-boundary substring lock discards any quote that does not appear verbatim in the source before translating the verdict into plain English.
+7. **Symmetric Judge-and-Jury Verdicts:** Every single claim lands in `TRUE`, `FALSE`, `PARTIAL`, `CONTESTED`, or `UNPROVEN`. Multi-claim debates pass through `judge_verdict()`, which enforces equal claim counts (`|H| = |G|`) weighted by real-world impact (`1.0–5.0`).
+
 
 ---
 
@@ -23,9 +25,11 @@ When 10 outlets owned by the same conglomerate repeat or synonym-spin one PR scr
   * `U = R ∪ (⋃_{topic(Mₖ) = T} Mₖ)` *(SHA-256 normalized text set-union)*
   * `D_{n+1} = ⋃ { defeats(r) : r ∈ U \ D_n ∧ e_r = 1.0 }`, `D* = lfp(D)` *(fixed-point defeat closure)*
   * `U⁺ = { r ∈ U \ D* : stance(r) = aff }`, `U⁻ = { r ∈ U \ D* : stance(r) = ref }`
-* **Stance-Isolated Dual-Metric Cluster-Discounted Evidence:**
+* **Historical Precedent & Acute Error Penalty Track-Record Weighting:**
+  * `e_eff(i) = eᵢ · (0.70 · exp(−0.15 · L_hist_topic − 0.35 · L_recent_topic) + 0.30 · exp(−0.15 · L_hist_global − 0.35 · L_recent_global))`
+* **Stance-Isolated Dual-Metric Anti-Dilution Cluster Evidence:**
   * `NCD(x, y) = (Z(x + y) − min(Z(x), Z(y))) / max(Z(x), Z(y))` *(via `zlib.compress`)*
-  * `S⁺ = ∑_{i ∈ U⁺} (eᵢ / |Cᵢ⁺|)` | `S⁻ = ∑_{j ∈ U⁻} (eⱼ / |Cⱼ⁻|)` | `S_tot = S⁺ + S⁻`
+  * `S⁺ = ∑_{C ∈ C⁺} max_{i ∈ C} e_eff(i)` | `S⁻ = ∑_{C ∈ C⁻} max_{j ∈ C} e_eff(j)` | `S_tot = S⁺ + S⁻`
 * **Subjective Logic Belief Masses (`b_T + b_F + u = 1`):**
   * `C = (p_rel · d(t_age)) · (1 − e^(−S_tot / κ))`, `u = 1 − C`, `b_T = C · (S⁺ / S_tot)`, `b_F = C · (S⁻ / S_tot)`
 * **Sycophancy & Evidence-Alignment Gate:**
