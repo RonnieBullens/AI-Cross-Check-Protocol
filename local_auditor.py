@@ -1,3 +1,4 @@
+from collections import Counter
 import json
 import re
 import urllib.request
@@ -9,6 +10,11 @@ _NEG_REVERSAL_TOKENS = {
     "not", "never", "no", "none", "neither", "nor", "without",
     "vacated", "overturned", "repealed", "dismissed", "denied",
     "unconstitutional", "invalidated", "voided", "rejected",
+}
+
+_MATH_FUNCS = {
+    "exp", "log", "ln", "sin", "cos", "tan", "sqrt", "sum", "int",
+    "prod", "lim", "sup", "inf", "max", "min", "det", "tr", "div", "grad",
 }
 
 def has_stance_polarity_conflict(claim, quote, tagged_stance):
@@ -33,6 +39,54 @@ def _syllable_fingerprint(word):
         count -= 1
     return skeleton, max(1, count)
 
+def _extract_math_bag(text):
+    """
+    Extracts canonical operator-and-operand token multisets from mathematical expressions:
+    - Normalizes variables and Greek symbols to 'VAR'
+    - Preserves structural constants (0, 1, 2) and maps other numbers to 'NUM'
+    - Strips assignment '=' and intermediate LHS tokens so split-equation derivations match
+    - Requires >= 3 arithmetic/structural operators to prevent short-formula false collisions
+    """
+    cleaned = re.sub(r"\\(?:frac|left|right|cdot|times|mathrm|mathbf|text)\b", " ", text)
+    cleaned = re.sub(r"\\([a-zA-Z]+)", r" \1 ", cleaned)
+    raw_tokens = re.findall(r"[a-zA-Z]+|\d+(?:\.\d+)?|[+\-*/^=]", cleaned)
+
+    ops = [t for t in raw_tokens if t in {"+", "-", "*", "/", "^"}]
+    if len(ops) < 3:
+        return None
+
+    norm = []
+    for i, tok in enumerate(raw_tokens):
+        low = tok.lower()
+        if tok == "=":
+            if norm and norm[-1] == "VAR":
+                norm.pop()
+            continue
+        if tok in {"+", "-", "*", "/", "^"}:
+            norm.append(tok)
+        elif tok in {"0", "1", "2"}:
+            norm.append(tok)
+        elif re.match(r"^\d", tok):
+            norm.append("NUM")
+        elif low in _MATH_FUNCS:
+            norm.append(low)
+        elif len(tok) <= 2 or (i > 0 and raw_tokens[i - 1] in {"+", "-", "*", "/", "^", "="}):
+            norm.append("VAR")
+
+    if len(norm) < 6:
+        return None
+    return Counter(norm)
+
+def equation_sim(text_a, text_b):
+    """Computes multiset overlap over alpha-normalized mathematical expressions."""
+    bag_a = _extract_math_bag(text_a)
+    bag_b = _extract_math_bag(text_b)
+    if not bag_a or not bag_b:
+        return 0.0
+    inter = sum((bag_a & bag_b).values())
+    union = sum((bag_a | bag_b).values())
+    return inter / max(1, union)
+
 def jaccard_sim(text_a, text_b):
     """Word-level Jaccard similarity for exact/near-exact PR-script detection."""
     wa = set(re.findall(r"\w+", text_a.lower()))
@@ -56,11 +110,11 @@ def compression_sim(text_a, text_b):
     ncd = (zab - min(za, zb)) / max(1, max(za, zb))
     return max(0.0, min(1.0, 1.0 - ncd))
 
-def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15):
+def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15, eq_threshold=0.80):
     """
     Groups same-stance sources by shared parent_org, >=70% Jaccard overlap,
-    or >=15% compression pattern similarity into single anti-dilution clusters.
-    Sources are sorted by a stable key first so clustering is order-independent.
+    >=15% compression pattern similarity, or >=80% alpha-normalized equation similarity
+    (for unverified/non-primary preprints e <= 0.5) into single anti-dilution clusters.
     """
     sources = sorted(
         sources,
@@ -85,6 +139,7 @@ def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15):
 
         assigned = None
         stance_clusters = clusters_by_stance[stance]
+        src_e = _clean_prob(src["e"])
         for idx, rep in enumerate(stance_clusters):
             if src.get("parent_org") and src["parent_org"] == rep.get("parent_org"):
                 assigned = f"{stance}_cluster_{idx}"
@@ -95,12 +150,16 @@ def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15):
             if compression_sim(src["text"], rep["text"]) >= ncd_threshold:
                 assigned = f"{stance}_cluster_{idx}"
                 break
+            if src_e <= 0.5 and _clean_prob(rep["e"]) <= 0.5:
+                if equation_sim(src["text"], rep["text"]) >= eq_threshold:
+                    assigned = f"{stance}_cluster_{idx}"
+                    break
         if assigned is None:
             assigned = f"{stance}_cluster_{len(stance_clusters)}"
             stance_clusters.append(src)
         tagged.append((
             assigned,
-            _clean_prob(src["e"]),
+            src_e,
             stance,
             src["id"],
             src["text"],
@@ -209,7 +268,7 @@ def audit_claim_local(
 ):
     """
     Full 4-layer local audit:
-    Stance-Isolated Cluster (Jaccard + NCD) -> Grounded Defeat Pruning & Track-Record Weighting ->
+    Stance-Isolated Cluster (Jaccard + NCD + Equation) -> Grounded Defeat Pruning & Track-Record Weighting ->
     Morphological Quarantine -> Dual-Pass -> Math Gate -> Clerk.
     """
     clustered = auto_cluster_sources(sources)
