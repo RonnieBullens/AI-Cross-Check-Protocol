@@ -1,6 +1,7 @@
 import io
 import json
 import pathlib
+import tarfile
 import tempfile
 from unittest.mock import patch
 import urllib.parse
@@ -11,7 +12,9 @@ from living_cell import LivingFactCell, compute_source_hash, resolve_defeated_ha
 import local_auditor
 import auto_runner
 import benchmark_eval
+import public_corpus_eval
 import web_ui
+
 
 def run_24_gate_suite():
     base = run_benchmark_suite()
