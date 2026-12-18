@@ -277,7 +277,20 @@ def run_24_gate_suite():
     skewed_res = cross_check_v2([("SEC_1", 1.0), ("DOJ_2", 1.0)], list(), is_settled=True, dual_search_verified=False)
     assert skewed_res["V"] == "UNPROVEN"
 
-    return {"status": "ALL_31_GATES_PASSED", "gates_verified": 31, "benchmark_score": bench["protocol_score"]}
+        # Gate B32: Morphological Negation Quarantine & ABC/Syllable Clerk Lock
+    assert local_auditor.has_stance_polarity_conflict(
+        "Did the court uphold the penalty?",
+        "The court vacated and overturned the penalty.",
+        "aff",
+    ) is True
+    ok_swap, _ = local_auditor.verify_clerk_output(
+        "The official was indicated on three counts [DOC_1].",
+        [{"id": "DOC_1", "text": "The official was indicted on three counts."}],
+    )
+    assert ok_swap is False
+
+    return {"status": "ALL_32_GATES_PASSED", "gates_verified": 32, "benchmark_score": bench["protocol_score"]}
 
 if __name__ == "__main__":
     print(json.dumps(run_24_gate_suite(), indent=2))
+
