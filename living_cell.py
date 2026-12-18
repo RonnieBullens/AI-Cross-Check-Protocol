@@ -1,6 +1,7 @@
 import hashlib
 import json
 import math
+import re
 import sqlite3
 import time
 from cross_check import cross_check_v2, _clean_prob
@@ -13,8 +14,14 @@ def compute_source_hash(text):
 
 
 def _normalize_topic(topic):
-    """Normalizes topic keys to prevent substring or wildcard SQL collisions."""
-    return "_".join(topic.strip().lower().split())
+    """Canonicalizes topic keys by stripping years/quarters and sorting root tokens to stop topic-slug hopping."""
+    if not topic:
+        return "general"
+    tokens = [
+        t for t in re.findall(r"[a-z0-9]+", str(topic).lower())
+        if not re.match(r"^(?:19\d\d|20\d\d|fy\d\d|q[1-4])$", t)
+    ]
+    return "_".join(sorted(set(tokens))) or "_".join(str(topic).strip().lower().split())
 
 
 def canonicalize_org(org):
@@ -205,8 +212,9 @@ class LivingFactCell:
 
     def get_effective_weight(self, org, base_e, topic, alpha=0.15, beta=0.35, now_ts=None):
         """
-        Computes e_eff(i) = e_i * (0.70 * P_topic + 0.30 * P_global) using permanent
-        historical defeats (l_hist) and acute recent defeats (l_recent).
+        Computes multiplicative track-record reliability e_eff(i) = e_i * P_topic * P_global
+        using permanent historical defeats (l_hist) and acute recent defeats (l_recent),
+        preventing topic-slug hopping from granting a 70% immunity floor.
         """
         clean_e = _clean_prob(base_e)
         if clean_e <= 0.0:
@@ -233,10 +241,9 @@ class LivingFactCell:
             (root_org,),
         )
         row_g = cur_g.fetchone()
-        p_global = math.exp(-alpha * row_g[0] - beta * row_g[1]) if row_g else 1.0
+        p_global = math.exp(-0.10 * row_g[0] - 0.20 * row_g[1]) if row_g else 1.0
 
-        multiplier = (0.70 * p_topic) + (0.30 * p_global)
-        return round(clean_e * multiplier, 6)
+        return round(clean_e * p_topic * p_global, 6)
 
     def _apply_defeat_penalties(self, records_by_hash, defeated_hashes, topic):
         if not defeated_hashes:
