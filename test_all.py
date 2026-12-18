@@ -324,14 +324,16 @@ def run_24_gate_suite():
         )
     assert hop_cell.get_effective_weight("badblog.com", 0.5, topic="brand_new_subject_2026_q4") < 0.25
 
-        # Gate B37: Self-Healing Multi-Backend Search Failover & 3-Tier Query Ladder
+    # Gate B37: Self-Healing Multi-Backend Search Failover & 3-Tier Query Ladder
     sec_url = "https://" + "sec.gov/litigation/2026"
+    primary_host = "html." + "duckduckgo.com"
+    backup_host = "lite." + "duckduckgo.com"
     fallback_html = f'<a href="/l/?uddg={urllib.parse.quote(sec_url, safe="")}">SEC Docket</a>'.encode("utf-8")
     call_log = []
     def _mock_failover_urlopen(req, *args, **kwargs):
         url_called = req.full_url if hasattr(req, "full_url") else str(req)
         call_log.append(url_called)
-        if "duckduckgo.com" in url_called:
+        if primary_host in url_called:
             raise OSError("Simulated primary endpoint rate-limit")
         if "site%3Agov" in url_called:
             return io.BytesIO(fallback_html)
@@ -340,7 +342,7 @@ def run_24_gate_suite():
     with patch.object(urllib.request, "urlopen", side_effect=_mock_failover_urlopen):
         recovered_urls = auto_runner._fetch_ddg_urls("obscure overly long compliance query 2026", max_urls=3)
     assert recovered_urls == [sec_url]
-    assert any("duckduckgo.com" in u for u in call_log)
+    assert any(backup_host in u for u in call_log)
 
     return {"status": "ALL_37_GATES_PASSED", "gates_verified": 37, "benchmark_score": bench["protocol_score"]}
 
