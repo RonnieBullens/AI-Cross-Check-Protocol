@@ -33,7 +33,6 @@ def canonicalize_org(org):
 
 
 def resolve_defeated_hashes(records):
-def resolve_defeated_hashes(records):
     """
     Multi-hop grounded defeat closure (Dung-style grounded semantics).
     - Only e == 1.0 primary receipts can launch defeats; any record (e <= 1.0) can be defeated.
