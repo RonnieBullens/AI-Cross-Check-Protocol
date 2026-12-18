@@ -113,8 +113,11 @@ def _infer_provenance(source_label):
         parsed = urllib.parse.urlparse(low)
         host = (parsed.hostname or "").lower()
         org = host or low
-        if host.endswith((".gov", ".mil")) or host in ("un.org", "worldbank.org", "imf.org"):
-            return 1.0, org
+                if host.endswith(".edu") or any(
+            host == d or host.endswith("." + d)
+            for d in ("reuters.com", "apnews.com", "courtlistener.com", "arxiv.org")
+        ):
+            return 0.5, org
         if host.endswith(".edu") or any(
             host == d or host.endswith("." + d)
             for d in ("reuters.com", "apnews.com", "courtlistener.com")
