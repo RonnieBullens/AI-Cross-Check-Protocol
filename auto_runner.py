@@ -1,4 +1,5 @@
 import argparse
+import os
 from collections import Counter
 import html
 import html.parser
@@ -150,34 +151,12 @@ def build_dual_hypothesis_queries(question, model="llama3.1"):
     return {"aff": aff_q, "ref": ref_q}
 
 
-def _fetch_ddg_urls(search_query, max_urls=6):
-    """
-    3-tier self-healing search ladder:
-    1. Exact neutral hypothesis query
-    2. Core keyword + number distillation
-    3. Direct primary-domain fallback (site:gov OR site:courtlistener.com)
-    """
-    core_kw = _extract_core_keywords(search_query)
-    ladder = [search_query]
-    if core_kw and core_kw.lower() != search_query.lower():
-        ladder.append(core_kw)
-    if core_kw:
-        ladder.append(f"site:gov OR site:courtlistener.com {core_kw}")
-
-    merged = list()
-    for attempt_q in ladder:
-        for url in _query_search_backends(attempt_q, max_urls=max_urls):
-            if url not in merged:
-                merged.append(url)
-        if len(merged) >= max_urls:
-            break
-    return merged[:max_urls]
-
 def _extract_core_keywords(query):
     """Extracts high-signal keywords and numbers for query-ladder fallback retries."""
     stop = {"the", "and", "for", "with", "that", "this", "from", "was", "were", "did", "does", "have", "has", "are"}
     tokens = [w for w in re.findall(r"[a-zA-Z0-9]+", query) if len(w) > 2 and w.lower() not in stop]
     return " ".join(tokens[:6]) or query.strip()
+
 
 def _parse_search_links(page_html, seen):
     """Extracts and provenance-ranks external URLs from search result HTML."""
@@ -200,8 +179,96 @@ def _parse_search_links(page_html, seen):
     candidates.sort(key=lambda item: (-item[0], item[1]))
     return [url for _, _, url in candidates]
 
+
+def _query_commercial_search_api(search_query, max_urls=6):
+    """
+    Optional commercial / self-hosted search (zero external dependencies).
+    Priority: BRAVE_API_KEY → SEARXNG_URL → SEARCH_API_URL.
+    Results are provenance-ranked (.gov/.mil float to top) before return.
+    Returns [] on any failure so DuckDuckGo HTML/Lite remains the zero-config fallback.
+    """
+    brave_key = os.environ.get("BRAVE_API_KEY", "").strip()
+    searxng_url = os.environ.get("SEARXNG_URL", "").strip()
+    generic_url = os.environ.get("SEARCH_API_URL", "").strip()
+    generic_key = os.environ.get("SEARCH_API_KEY", "").strip()
+
+    raw_urls = []
+    headers = {"User-Agent": "AI-Cross-Check-Protocol/2.0", "Accept": "application/json"}
+
+    # Brave Search API
+    if brave_key:
+        brave_endpoint = f"https://api.search.brave.com/res/v1/web/search?q={urllib.parse.quote_plus(search_query)}&count={max_urls}"
+        req = urllib.request.Request(brave_endpoint, headers={**headers, "X-Subscription-Token": brave_key})
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            for item in data.get("web", {}).get("results", []):
+                url = item.get("url")
+                if url and url.startswith(("http://", "https://")) and url not in raw_urls:
+                    raw_urls.append(url)
+        except Exception:
+            pass
+
+    # SearXNG JSON endpoint
+    if not raw_urls and searxng_url:
+        sep = "&" if "?" in searxng_url else "?"
+        full = f"{searxng_url.rstrip('/')}{sep}q={urllib.parse.quote_plus(search_query)}&format=json"
+        req = urllib.request.Request(full, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            for item in data.get("results", []):
+                url = item.get("url") or item.get("link")
+                if url and url.startswith(("http://", "https://")) and url not in raw_urls:
+                    raw_urls.append(url)
+        except Exception:
+            pass
+
+    # Generic SEARCH_API_URL fallback
+    if not raw_urls and generic_url:
+        sep = "&" if "?" in generic_url else "?"
+        full = f"{generic_url}{sep}q={urllib.parse.quote_plus(search_query)}&format=json"
+        if generic_key and "api_key=" not in full and "key=" not in full:
+            full += f"&api_key={urllib.parse.quote_plus(generic_key)}"
+        req_headers = dict(headers)
+        if generic_key:
+            req_headers["Authorization"] = f"Bearer {generic_key}"
+            req_headers["X-API-Key"] = generic_key
+        req = urllib.request.Request(full, headers=req_headers)
+        try:
+            with urllib.request.urlopen(req, timeout=12) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            results = data.get("results") or data.get("web", {}).get("results") or data.get("organic") or []
+            for item in results:
+                if isinstance(item, dict):
+                    url = item.get("url") or item.get("link") or item.get("href")
+                    if url and url.startswith(("http://", "https://")) and url not in raw_urls:
+                        raw_urls.append(url)
+        except Exception:
+            pass
+
+    if not raw_urls:
+        return []
+
+    # Provenance-rank exactly like _parse_search_links
+    candidates = []
+    for idx, url in enumerate(raw_urls):
+        prov_e, _ = _infer_provenance(url)
+        candidates.append((prov_e, idx, url))
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+    return [url for _, _, url in candidates][:max_urls]
+
+
 def _query_search_backends(search_query, max_urls=6):
-    """Queries multiple zero-dependency search endpoints with automatic failover."""
+    """
+    Search ladder:
+    1. Optional commercial / self-hosted API (BRAVE_API_KEY, SEARXNG_URL, or SEARCH_API_URL) with provenance ranking.
+    2. DuckDuckGo HTML + Lite HTML failover (zero-config default).
+    """
+    commercial = _query_commercial_search_api(search_query, max_urls=max_urls)
+    if commercial:
+        return commercial[:max_urls]
+
     encoded_q = urllib.parse.quote_plus(search_query)
     ddg_host = "duckduckgo.com"
     endpoints = (
@@ -251,6 +318,7 @@ def _fetch_ddg_urls(search_query, max_urls=6):
             break
     return merged[:max_urls]
 
+
 def discover_receipt_urls(question, model="llama3.1", max_urls_per_stance=6):
     queries = build_dual_hypothesis_queries(question, model=model)
     aff_urls = _fetch_ddg_urls(queries["aff"], max_urls=max_urls_per_stance)
@@ -261,6 +329,7 @@ def discover_receipt_urls(question, model="llama3.1", max_urls_per_stance=6):
         if url not in merged:
             merged.append(url)
     return merged, queries
+
 
 def ingest_raw_inputs(
     question,
@@ -323,6 +392,7 @@ def ingest_raw_inputs(
 
     return passages, queries_run
 
+
 def ai_extract_receipts(question, raw_items, model="llama3.1"):
     structured_sources = list()
     for idx, item in enumerate(raw_items, start=1):
@@ -371,6 +441,7 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
         })
 
     return structured_sources
+
 
 def ask_protocol(
     question,
@@ -425,3 +496,27 @@ def ask_protocol(
         "plain_english_answer": f"{headline}\n\n{clean_summary}",
         "audit_receipt": verdict,
     }
+
+
+# Optional CLI entry point (matches README usage)
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="AI Cross-Check Protocol autonomous runner")
+    parser.add_argument("question", help="Plain-English claim or question")
+    parser.add_argument("--docs", default=None, help="Local folder of primary documents")
+    parser.add_argument("--urls", nargs="*", default=None, help="Explicit URLs to ingest")
+    parser.add_argument("--auto-search", action="store_true", help="Enable dual-hypothesis web search")
+    parser.add_argument("--topic", default="general")
+    parser.add_argument("--db", default="living_facts.db")
+    parser.add_argument("--model", default="llama3.1")
+    args = parser.parse_args()
+
+    result = ask_protocol(
+        args.question,
+        docs_dir=args.docs,
+        urls=args.urls,
+        auto_search=args.auto_search,
+        topic=args.topic,
+        db_path=args.db,
+        model=args.model,
+    )
+    print(json.dumps(result, indent=2))
