@@ -1,4 +1,3 @@
-```python
 import io
 import json
 import pathlib
@@ -389,4 +388,3 @@ def run_full_gate_suite():
 
 if __name__ == "__main__":
     print(json.dumps(run_full_gate_suite(), indent=2))
-```
