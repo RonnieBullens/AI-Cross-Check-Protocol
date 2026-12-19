@@ -1,3 +1,4 @@
+```python
 import io
 import json
 import pathlib
@@ -16,7 +17,13 @@ import public_corpus_eval
 import web_ui
 
 
-def run_24_gate_suite():
+def run_full_gate_suite():
+    """
+    Full adversarial & determinism suite (currently 38 gates).
+    B1–B6: core calibration
+    B7–B37: clustering, defeat, clerk, search, penalty, etc.
+    B38: public corpus evaluation + LivingFactCell self-correction loop
+    """
     base = run_benchmark_suite()
     assert base["B1_woozle_loop"]["V"] == "UNPROVEN"
     assert base["B2_brokenmath_override"]["sycophancy_blocked"] is True
@@ -280,7 +287,7 @@ def run_24_gate_suite():
     skewed_res = cross_check_v2([("SEC_1", 1.0), ("DOJ_2", 1.0)], list(), is_settled=True, dual_search_verified=False)
     assert skewed_res["V"] == "UNPROVEN"
 
-            # Gate B32: Morphological Negation Quarantine & ABC/Syllable Clerk Lock
+    # Gate B32: Morphological Negation Quarantine & ABC/Syllable Clerk Lock
     assert local_auditor.has_stance_polarity_conflict(
         "Did the court uphold the penalty?",
         "The court vacated and overturned the penalty.",
@@ -292,7 +299,7 @@ def run_24_gate_suite():
     )
     assert ok_swap is False
 
-        # Gate B33: Alpha-Normalized Equation Plagiarism & Unreplicated Preprint Cap
+    # Gate B33: Alpha-Normalized Equation Plagiarism & Unreplicated Preprint Cap
     e_arxiv, _ = auto_runner._infer_provenance("https://arxiv.org")
     assert e_arxiv == 0.5
     copied_math_papers = [
@@ -347,14 +354,13 @@ def run_24_gate_suite():
     assert recovered_urls == [sec_url]
     assert any(backup_host in u for u in call_log)
 
-            # Gate B38: Public Corpus (.tar.gz) Evaluation & LivingFactCell Self-Correction Loop
+    # Gate B38: Public Corpus (.tar.gz) Evaluation & LivingFactCell Self-Correction Loop
     loop_res = public_corpus_eval.run_living_cell_self_correction_loop()
     assert loop_res["cold_start_V"] == "UNPROVEN"
     assert loop_res["bonded_V"] == "TRUE"
     assert loop_res["delta_b_T_after_bonding"] == 0.2004
     assert loop_res["re_audit_defeated_pruned"] == 2
     assert loop_res["re_audit_V"] == "CONTESTED"
-
 
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tf:
@@ -380,5 +386,7 @@ def run_24_gate_suite():
         "living_cell_delta_bT": loop_res["delta_b_T_after_bonding"],
     }
 
+
 if __name__ == "__main__":
-    print(json.dumps(run_24_gate_suite(), indent=2))
+    print(json.dumps(run_full_gate_suite(), indent=2))
+```
