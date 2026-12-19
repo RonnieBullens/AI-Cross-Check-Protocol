@@ -41,7 +41,6 @@ def _extract_pdf_text(raw_bytes):
     Improved resilience: tries FlateDecode + additional stream patterns and raw text fallback.
     """
     chunks = list()
-    # Primary: FlateDecode streams
     for match in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", raw_bytes, re.DOTALL):
         stream_data = match.group(1)
         try:
@@ -53,7 +52,6 @@ def _extract_pdf_text(raw_bytes):
             cleaned = lit.replace(r"\(", "(").replace(r"\)", ")").replace(r"\\", "\\")
             if cleaned.strip():
                 chunks.append(cleaned.strip())
-    # Fallback: look for uncompressed text objects
     if not chunks:
         for match in re.finditer(rb"BT\s*(.*?)\s*ET", raw_bytes, re.DOTALL):
             block = match.group(1).decode("latin-1", errors="ignore")
@@ -317,7 +315,6 @@ def discover_receipt_urls(question, model="llama3.1", max_urls_per_stance=6):
     return merged, queries
 
 
-# Simple URL content cache (SQLite sidecar next to living_facts.db)
 def _get_cache_conn(db_path):
     cache_path = str(pathlib.Path(db_path).with_suffix(".cache.db"))
     conn = sqlite3.connect(cache_path)
@@ -345,7 +342,6 @@ def ingest_raw_inputs(
     queries_run = dict()
     download_stats = {"attempted": 0, "succeeded": 0, "cached": 0, "failed": 0}
 
-    # Offline-first: prefer local docs
     if docs_dir:
         root = pathlib.Path(docs_dir)
         for path in sorted(root.rglob("*")):
@@ -367,7 +363,7 @@ def ingest_raw_inputs(
                     passages.append({"label": str(path), "text": w, "max_e": max_e, "parent_org": org})
 
     target_urls = list(urls or list())
-    if auto_search and not docs_dir:  # skip live search if local docs are present
+    if auto_search and not docs_dir:
         discovered_urls, queries_run = discover_receipt_urls(question, model=model)
         for found_url in discovered_urls:
             if found_url not in target_urls:
@@ -379,7 +375,6 @@ def ingest_raw_inputs(
         if successful_downloads >= max_live_docs:
             break
         download_stats["attempted"] += 1
-        # Check cache first
         cur = cache_conn.execute("SELECT content FROM url_cache WHERE url = ? AND fetched_at > ?", (url, time.time() - 86400 * 7))
         row = cur.fetchone()
         if row:
@@ -427,12 +422,10 @@ def ai_extract_receipts(question, raw_items, model="llama3.1"):
             match = re.search(r"\{.*\}", raw_json, re.DOTALL)
             parsed = json.loads(match.group(0) if match else raw_json)
         except Exception:
-            # Fallback: simple keyword heuristic if LLM fails
             text_low = item["text"].lower()
             q_low = question.lower()
             relevant = any(tok in text_low for tok in q_low.split() if len(tok) > 3)
             stance = "aff" if relevant else "ref"
-            # Take first sentence as quote
             quote = item["text"].split(".")[0].strip() + "."
             parsed = {"relevant": relevant, "stance": stance, "exact_quote": quote}
 
@@ -475,6 +468,7 @@ def ask_protocol(
     topic="general",
     db_path="living_facts.db",
     model="llama3.1",
+    auto_primary_retry=True,
 ):
     cell = LivingFactCell(db_path)
     raw_items, queries_run, download_stats = ingest_raw_inputs(
@@ -498,6 +492,40 @@ def ask_protocol(
         dual_search_verified=dual_ok,
     )
 
+    # Automatic primary retry: if UNPROVEN and we have high-provenance candidates, re-ingest them
+    auto_ingested = []
+    if auto_primary_retry and auto_search and verdict.get("V") == "UNPROVEN":
+        discovered, _ = discover_receipt_urls(question, model=model)
+        primary_candidates = []
+        for url in discovered:
+            e, _ = _infer_provenance(url)
+            if e >= 1.0 and url not in (urls or []):
+                primary_candidates.append(url)
+        if primary_candidates:
+            retry_items, _, retry_stats = ingest_raw_inputs(
+                question,
+                urls=primary_candidates[:4],  # top primary candidates
+                auto_search=False,
+                model=model,
+                db_path=db_path,
+                max_live_docs=4,
+            )
+            if retry_items:
+                retry_sources = ai_extract_receipts(question, retry_items, model=model)
+                if retry_sources:
+                    all_sources = sources + retry_sources
+                    verdict = local_auditor.audit_claim_local(
+                        claim=question,
+                        sources=all_sources,
+                        model=model,
+                        fact_cell=cell,
+                        topic=topic,
+                        auto_bond=True,
+                        dual_search_verified=dual_ok,
+                    )
+                    auto_ingested = primary_candidates[:4]
+                    download_stats["auto_primary_retry"] = retry_stats
+
     verdict["retrieval_audit"] = {
         "dual_search_executed": bool(auto_search),
         "dual_search_verified": dual_ok,
@@ -506,6 +534,7 @@ def ask_protocol(
         "ref_receipts_found": sum(1 for s in sources if s["stance"] == "ref"),
         "download_stats": download_stats,
         "local_docs_used": bool(docs_dir),
+        "auto_primary_ingested": auto_ingested,
     }
 
     v_label = verdict["V"]
@@ -517,6 +546,8 @@ def ask_protocol(
         headline = f"It's mixed - credible records exist on both sides (True: {verdict['b_T']*100:.1f}%, False: {verdict['b_F']*100:.1f}%)."
     else:
         headline = f"Unproven - there aren't enough independent primary records yet to confirm or deny this (Uncertainty: {verdict['u']*100:.1f}%)."
+        if auto_ingested:
+            headline += f" Auto-ingested {len(auto_ingested)} primary candidates; still insufficient."
 
     clean_summary = re.sub(r"\[DOC_\d+\]", "", verdict["summary"]).strip()
     return {
