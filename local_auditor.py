@@ -262,7 +262,9 @@ def _parse_belief_json(raw_text):
         return (0.0, 0.0, 1.0)
 
 def call_local_llm(prompt, model="llama3.1", endpoint="http://localhost:11434/api/generate", json_mode=False):
-    """Calls a local Ollama instance using Python's built-in urllib (zero pip installs)."""
+    """Calls a local Ollama instance using Python's built-in urllib (zero pip installs).
+    Returns a safe fallback on any failure so the pipeline never crashes.
+    """
     payload = {
         "model": model,
         "prompt": prompt,
@@ -276,8 +278,13 @@ def call_local_llm(prompt, model="llama3.1", endpoint="http://localhost:11434/ap
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        return json.loads(resp.read().decode("utf-8"))["response"]
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.loads(resp.read().decode("utf-8"))["response"]
+    except Exception:
+        if json_mode:
+            return '{"p_false": 0.0, "p_true": 0.0, "p_uncertain": 1.0}'
+        return "UNPROVEN: local model unavailable."
 
 def audit_claim_local(
     claim,
