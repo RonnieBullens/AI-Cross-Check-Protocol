@@ -68,26 +68,6 @@ def has_stance_polarity_conflict(claim, quote, tagged_stance):
     return False
 
 
-    c_negs = set(re.findall(r"\w+", claim.lower())) & _NEG_REVERSAL_TOKENS
-    q_negs = set(re.findall(r"\w+", quote.lower())) & _NEG_REVERSAL_TOKENS
-
-    # For 'aff': claim and quote should have matching polarity.
-    # For 'ref': a true refutation should *disagree* with the claim polarity.
-    polarity_mismatch = bool(c_negs) != bool(q_negs)
-    if tagged_stance == "aff" and polarity_mismatch:
-        return True
-    if tagged_stance == "ref" and not polarity_mismatch:
-        # Tagged as ref but quote does not actually reverse the claim
-        return True
-
-    if _CONCESSION_PIVOTS.search(quote) and not c_negs:
-        parts = _CONCESSION_PIVOTS.split(quote, maxsplit=1)
-        operative_tail = parts[-1] if len(parts) > 1 else quote
-        if set(re.findall(r"\w+", operative_tail.lower())) & _NEG_REVERSAL_TOKENS:
-            return True
-    return False
-
-
 def _syllable_fingerprint(word):
     """Returns (consonant_skeleton, hand_clap_syllable_count) for words >= 5 chars."""
     w = re.sub(r"[^a-z]", "", word.lower())
