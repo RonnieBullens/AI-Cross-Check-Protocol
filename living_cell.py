@@ -47,6 +47,7 @@ def resolve_defeated_hashes(records):
     - Iteratively accepts unattacked records and removes everything they defeat.
     - Cycles (mutual defeat) -> both pruned.
     - Chain C defeats B defeats A -> only B is pruned (A is reinstated).
+    Strictly sanitizes 'defeats' to strings only (prevents TypeError on malformed JSON).
     """
     if not records:
         return set()
@@ -56,7 +57,10 @@ def resolve_defeated_hashes(records):
     for r in records:
         h = r["source_hash"]
         if _clean_prob(r.get("e", 0.0)) == 1.0:
-            attacks[h] = {d for d in r.get("defeats", []) if d != h and d in all_hashes}
+            raw_defeats = r.get("defeats", [])
+            # Strict string sanitization — drops None, int, dict, list, etc.
+            clean_defeats = {str(d) for d in raw_defeats if isinstance(d, str) and d != h and d in all_hashes}
+            attacks[h] = clean_defeats
         else:
             attacks[h] = set()
 
@@ -269,7 +273,7 @@ class LivingFactCell:
                 "side": side,
                 "text": r["text"],
                 "source_hash": compute_source_hash(r["text"]),
-                "defeats": list(r.get("defeats", [])),
+                "defeats": [str(x) for x in r.get("defeats", []) if isinstance(x, str)],
             })
 
         deduped = {r["source_hash"]: r for r in enriched}
@@ -343,7 +347,7 @@ class LivingFactCell:
                     "parent_org": r.get("parent_org", r["cluster_id"]),
                     "e": _clean_prob(r["e"]),
                     "side": eff_side,
-                    "defeats": list(r.get("defeats", [])),
+                    "defeats": [str(x) for x in r.get("defeats", []) if isinstance(x, str)],
                 })
 
         for r in new_aff_receipts:
@@ -353,7 +357,7 @@ class LivingFactCell:
                 "parent_org": r.get("parent_org", r["cluster_id"]),
                 "e": _clean_prob(r["e"]),
                 "side": "aff",
-                "defeats": list(r.get("defeats", [])),
+                "defeats": [str(x) for x in r.get("defeats", []) if isinstance(x, str)],
             })
 
         for r in new_ref_receipts:
@@ -363,7 +367,7 @@ class LivingFactCell:
                 "parent_org": r.get("parent_org", r["cluster_id"]),
                 "e": _clean_prob(r["e"]),
                 "side": "ref",
-                "defeats": list(r.get("defeats", [])),
+                "defeats": [str(x) for x in r.get("defeats", []) if isinstance(x, str)],
             })
 
         deduped = {r["source_hash"]: r for r in all_records}
