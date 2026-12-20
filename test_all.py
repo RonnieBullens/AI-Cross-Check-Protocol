@@ -14,7 +14,7 @@ import auto_runner
 import benchmark_eval
 import public_corpus_eval
 import web_ui
-
+import primary_crawler
 
 def run_full_gate_suite():
     """
@@ -403,7 +403,7 @@ def run_full_gate_suite():
     chain_cluster = local_auditor.auto_cluster_sources(near_dupes)
     assert len({item[0] for item in chain_cluster}) <= 2
 
-    # Gate B46: e=0.0 Retrieval Deprioritization
+        # Gate B46: e=0.0 Retrieval Deprioritization
     spam_url = "https://spam-blog.example"
     gov_url = "https://congress.gov/docket"
     with patch.object(auto_runner, "_infer_provenance", side_effect=lambda u: (0.0 if "spam" in u else 1.0, "org")):
@@ -411,9 +411,53 @@ def run_full_gate_suite():
             filtered, _ = auto_runner.discover_receipt_urls("test claim")
     assert gov_url in filtered and spam_url not in filtered
 
+    # Gate B47: Primary-Receipt Crawler Provenance Gate, SHA-256 Deduplication & Sovereign Bonding
+    mock_rss = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel>
+      <item><link>https://congress.gov</link></item>
+      <item><link>https://sec.gov</link></item>
+      <item><link>https://rumor-blog-spam.example</link></item>
+    </channel></rss>"""
+
+    def _mock_crawler_fetcher(url):
+        if url.endswith("feed.xml"):
+            return mock_rss, "application/xml"
+        if "congress.gov" in url:
+            return b"<html><body><p>Official congressional roll call confirms passage of the 2026 statutory transparency act with bipartisan primary certification.</p></body></html>", "text/html"
+        if "sec.gov" in url:
+            return b"<html><body><p>Securities and Exchange Commission enforcement docket confirms audited compliance filing under federal securities statutes.</p></body></html>", "text/html"
+        raise AssertionError(f"Unverified e=0.0 URL should never be fetched: {url}")
+
+    with tempfile.TemporaryDirectory() as tmp_crawl:
+        db_file = str(pathlib.Path(tmp_crawl) / "sovereign_test.db")
+        jsonl_file = str(pathlib.Path(tmp_crawl) / "corpus_test.jsonl")
+        crawl_res = primary_crawler.crawl_feed_and_index(
+            "https://federalregister.gov",
+            topic="sovereign_2026",
+            db_path=db_file,
+            archive_jsonl=jsonl_file,
+            fetcher=_mock_crawler_fetcher,
+        )
+        assert crawl_res["urls_submitted"] == 3
+        assert crawl_res["urls_admitted_provenance"] == 2
+        assert crawl_res["urls_rejected_low_provenance"] == 1
+        assert crawl_res["records_ingested"] == 2
+        assert crawl_res["living_cell_bond_status"] == "TRUE"
+
+        # Second crawl of identical feed skips 100% of duplicates via SHA-256
+        crawl_repeat = primary_crawler.crawl_feed_and_index(
+            "https://federalregister.gov",
+            topic="sovereign_2026",
+            db_path=db_file,
+            archive_jsonl=jsonl_file,
+            fetcher=_mock_crawler_fetcher,
+        )
+        assert crawl_repeat["records_ingested"] == 0
+        assert crawl_repeat["duplicates_skipped"] == 2
+
     return {
-        "status": "ALL_46_GATES_PASSED",
-        "gates_verified": 46,
+        "status": "ALL_47_GATES_PASSED",
+        "gates_verified": 47,
         "synthetic_benchmark": bench["protocol_score"],
         "living_cell_delta_bT": loop_res["delta_b_T_after_bonding"],
         "multi_corpus_falsification": multi_corpus["multi_corpus_score"],
