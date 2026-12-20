@@ -411,7 +411,7 @@ def run_full_gate_suite():
             filtered, _ = auto_runner.discover_receipt_urls("test claim")
     assert gov_url in filtered and spam_url not in filtered
 
-    # Gate B47: Primary-Receipt Crawler Provenance Gate, SHA-256 Deduplication & Sovereign Bonding
+        # Gate B47: Primary-Receipt Crawler Provenance Gate, SHA-256 Deduplication & Sovereign Bonding
     mock_rss = b"""<?xml version="1.0" encoding="UTF-8"?>
     <rss version="2.0"><channel>
       <item><link>https://congress.gov</link></item>
@@ -419,7 +419,7 @@ def run_full_gate_suite():
       <item><link>https://rumor-blog-spam.example</link></item>
     </channel></rss>"""
 
-        def _mock_crawler_fetcher(url):
+    def _mock_crawler_fetcher(url):
         if "federalregister.gov" in url:
             return mock_rss, "application/xml"
         if "congress.gov" in url:
