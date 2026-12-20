@@ -144,11 +144,10 @@ def compression_sim(text_a, text_b):
     """
     Pure-Python Normalized Compression Similarity (1 - NCD) via zlib.
     Catches synonym-spun narratives that evade word-level Jaccard overlap.
-    Floor lowered to 45 bytes so short syndicated headlines still cluster.
     """
     ba = " ".join(text_a.lower().split()).encode("utf-8")
     bb = " ".join(text_b.lower().split()).encode("utf-8")
-    if len(ba) < 45 or len(bb) < 45:
+    if len(ba) < 120 or len(bb) < 120:
         return 0.0
     za = len(zlib.compress(ba, level=9))
     zb = len(zlib.compress(bb, level=9))
