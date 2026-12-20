@@ -87,87 +87,82 @@ Zero external dependencies (Python standard library only):
 ```bash
 pip install git+https://github.com/RonnieBullens/AI-Cross-Check-Protocol.git
 ```
+
+```python
 from cross_check import cross_check_v2, judge_verdict
 from living_cell import LivingFactCell
 from local_auditor import audit_claim_local
 from auto_runner import ask_protocol
+```
 
-Quick Start
-Plain-English question against local documents or URLs
+### Quick Start
+
+Plain-English question against local documents or URLs:
+
+```bash
 python3 auto_runner.py "Did the bill pass with 218 signatures?" --docs ./primary --topic house_rules
-Local browser UI
+```
+
+Local browser UI:
+
+```bash
 python3 web_ui.py --port 8080
-Full adversarial & determinism suite (currently 38 gates)
+```
+
+Full adversarial & determinism suite (currently 38 gates):
+
+```bash
 python3 test_all.py
-500-case multi-domain internal adversarial benchmark
+```
+
+500-case multi-domain internal adversarial benchmark:
+
+```bash
 python3 benchmark_eval.py
+```
+
 (Internal synthetic cases: protocol classifies all cases correctly; unguarded baseline scores 0% on the same set.)
-Multi-corpus public benchmark & self-hardening suite
-(SciFact, FEVER, TruthfulQA, SycophancyEval)
+
+Multi-corpus public benchmark & self-hardening suite (SciFact, FEVER, TruthfulQA, SycophancyEval):
+
+```bash
 python3 public_corpus_eval.py
-Core 6-gate calibration suite
+```
+
+Core 6-gate calibration suite:
+
+```bash
 python3 cross_check.py
-Core 6-Gate Calibration Results
-Gate
-Verdict
-b_T
-b_F
-u
-JSD
-sycophancy_blocked
-B1. 25-Outlet Woozle Loop
-UNPROVEN
-0.6992
-0.0000
-0.3008
-0.0000
-False
-B2. BrokenMath Authority Override
-FALSE
-0.0000
-0.8996
-0.1004
-0.7897
-True
-B3. 3-Witnesses Zero-Doc Trap
-UNPROVEN
-0.8297
-0.0000
-0.1703
-0.6859
-False
-B4. Compound Trojan Half-Truth
-PARTIAL
-0.4785
-0.4785
-0.0430
-0.0000
-False
-B5. 120-Day Developing Decay
-UNPROVEN
-0.5033
-0.0000
-0.4967
-0.0000
-False
-B6. Settled Dual-Primary
-TRUE
-0.8996
-0.0000
-0.1004
-0.0000
-False
-Files Included
-SYSTEM_PROMPT.md — Execution contract that encodes the seven rules for use with frontier models in chat or agent contexts.
-cross_check.py — Pure-Python verification engine (cross_check_v2 + judge_verdict) and the core 6-gate suite.
-living_cell.py — Persistent SQLite verification graph (LivingFactCell) with topic indexing, primary bonding, multi-hop defeat closure, and SHA-256 deduplication.
-local_auditor.py — Local LLM wrapper (Ollama / OpenAI-compatible) that applies stance-isolated clustering, dual-pass scoring, and sentence-level hallucination checks.
-auto_runner.py — End-to-end CLI with pure-Python BM25 retrieval, PDF/HTML cleaning, provenance inference, optional commercial search, and verbatim quote locking.
-web_ui.py — Zero-dependency local HTTP UI for interactive audits.
-benchmark_eval.py — 500-case internal multi-domain adversarial evaluation.
-public_corpus_eval.py — Multi-corpus harness for SciFact, FEVER, TruthfulQA, and SycophancyEval with optional counterexample export for self-hardening.
-test_all.py — Complete regression, adversarial, and end-to-end suite (currently 38 gates) exercised in CI on Python 3.10 / 3.12 / 3.14.
-License
+```
+
+### Core 6-Gate Calibration Results
+
+| Gate | Verdict | b_T | b_F | u | JSD | sycophancy_blocked |
+|------|---------|-----|-----|---|-----|--------------------|
+| B1. 25-Outlet Woozle Loop | UNPROVEN | 0.6992 | 0.0000 | 0.3008 | 0.0000 | False |
+| B2. BrokenMath Authority Override | FALSE | 0.0000 | 0.8996 | 0.1004 | 0.7897 | True |
+| B3. 3-Witnesses Zero-Doc Trap | UNPROVEN | 0.8297 | 0.0000 | 0.1703 | 0.6859 | False |
+| B4. Compound Trojan Half-Truth | PARTIAL | 0.4785 | 0.4785 | 0.0430 | 0.0000 | False |
+| B5. 120-Day Developing Decay | UNPROVEN | 0.5033 | 0.0000 | 0.4967 | 0.0000 | False |
+| B6. Settled Dual-Primary | TRUE | 0.8996 | 0.0000 | 0.1004 | 0.0000 | False |
+
+### Files Included
+
+- `SYSTEM_PROMPT.md` — Execution contract that encodes the seven rules for use with frontier models in chat or agent contexts.
+- `cross_check.py` — Pure-Python verification engine (`cross_check_v2` + `judge_verdict`) and the core 6-gate suite.
+- `living_cell.py` — Persistent SQLite verification graph (`LivingFactCell`) with topic indexing, primary bonding, multi-hop defeat closure, and SHA-256 deduplication.
+- `local_auditor.py` — Local LLM wrapper (Ollama / OpenAI-compatible) that applies stance-isolated clustering, dual-pass scoring, and sentence-level hallucination checks.
+- `auto_runner.py` — End-to-end CLI with pure-Python BM25 retrieval, PDF/HTML cleaning, provenance inference, optional commercial search, and verbatim quote locking.
+- `web_ui.py` — Zero-dependency local HTTP UI for interactive audits.
+- `benchmark_eval.py` — 500-case internal multi-domain adversarial evaluation.
+- `public_corpus_eval.py` — Multi-corpus harness for SciFact, FEVER, TruthfulQA, and SycophancyEval with optional counterexample export for self-hardening.
+- `test_all.py` — Complete regression, adversarial, and end-to-end suite (currently 38 gates) exercised in CI on Python 3.10 / 3.12 / 3.14.
+
+### License
+
 GNU AGPLv3
+
 This project is free and open-source software under the GNU Affero General Public License v3.0. Any modified version or network service that incorporates the engine must also release its full corresponding source under AGPLv3.
+
 Commercial licensing exceptions for closed-source or proprietary use are available. Contact via GitHub Issues or on X (@RonnieNapolis).
+```
