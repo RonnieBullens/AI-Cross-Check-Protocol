@@ -49,10 +49,24 @@ def cap_quoted_hearsay_weight(quote, base_e):
 
 
 def has_stance_polarity_conflict(claim, quote, tagged_stance):
-    """Quarantines quotes with negation/breach reversal mismatch or operative concession-clause reversal.
-    Now runs symmetrically on both 'aff' and 'ref'."""
-    if tagged_stance not in ("aff", "ref"):
+    """Quarantines quotes whose polarity contradicts their tagged stance."""
+    c_negs = set(re.findall(r"\w+", claim.lower())) & _NEG_REVERSAL_TOKENS
+    q_negs = set(re.findall(r"\w+", quote.lower())) & _NEG_REVERSAL_TOKENS
+    has_concession = bool(_CONCESSION_PIVOTS.search(quote))
+    if tagged_stance == "aff":
+        if bool(c_negs) != bool(q_negs):
+            return True
+        if has_concession and not c_negs:
+            parts = _CONCESSION_PIVOTS.split(quote, maxsplit=1)
+            operative_tail = parts[-1] if len(parts) > 1 else quote
+            if set(re.findall(r"\w+", operative_tail.lower())) & _NEG_REVERSAL_TOKENS:
+                return True
         return False
+    if tagged_stance == "ref":
+        if bool(c_negs) == bool(q_negs) and not has_concession:
+            return True
+    return False
+
 
     c_negs = set(re.findall(r"\w+", claim.lower())) & _NEG_REVERSAL_TOKENS
     q_negs = set(re.findall(r"\w+", quote.lower())) & _NEG_REVERSAL_TOKENS
