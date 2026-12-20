@@ -32,7 +32,7 @@ def score_side(receipts):
     """Collapses syndicated/same-ownership clusters via max(e_eff) anti-dilution (ignoring e == 0 noise)."""
     if not receipts:
         return 0.0
-    cluster_max = {}
+    cluster_max = dict()
     for cid, e in receipts:
         ce = _clean_prob(e)
         if ce > 0.0:
@@ -55,12 +55,14 @@ def cross_check_v2(
     is_compound=False,
     impact=1.0,
     dual_search_verified=True,
+    require_primary=False,
 ):
     """
     Cross-Check Protocol v2.0 Jury Engine.
     - aff / ref: list of (cluster_id, evidence_score) where e in [0.0, 1.0]
     - pass_p / pass_q: optional (p_false, p_true, p_uncertain) dual-pass vectors
     - dual_search_verified: blocks TRUE/FALSE overrides if retrieval was one-sided
+    - require_primary: optional strict gate blocking weak-signal swarms from clearing TRUE/FALSE without an e == 1.0 receipt
     """
     s_plus, s_minus = score_side(aff), score_side(ref)
     s_tot = s_plus + s_minus
@@ -105,9 +107,9 @@ def cross_check_v2(
         v = "UNPROVEN"
     elif jsd > delta_max and not (pure_true or pure_false):
         v = "UNPROVEN"
-    elif b_t >= theta_dec and not (has_primary_ref and not has_primary_aff):
+    elif b_t >= theta_dec and not (has_primary_ref and not has_primary_aff) and (not require_primary or has_primary_aff):
         v = "TRUE"
-    elif b_f >= theta_dec and not (has_primary_aff and not has_primary_ref):
+    elif b_f >= theta_dec and not (has_primary_aff and not has_primary_ref) and (not require_primary or has_primary_ref):
         v = "FALSE"
     elif s_plus > 0.0 and s_minus > 0.0 and u <= (1.0 - theta_dec):
         v = "PARTIAL" if is_compound else "CONTESTED"
