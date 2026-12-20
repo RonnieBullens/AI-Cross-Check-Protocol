@@ -80,7 +80,7 @@ def _extract_math_bag(text):
     if len(ops) < 3:
         return None
 
-    norm = []
+    norm = list()
     for i, tok in enumerate(raw_tokens):
         low = tok.lower()
         if tok == "=":
@@ -135,11 +135,32 @@ def compression_sim(text_a, text_b):
     ncd = (zab - min(za, zb)) / max(1, max(za, zb))
     return max(0.0, min(1.0, 1.0 - ncd))
 
-def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15, eq_threshold=0.80):
+def numeric_proximity_sim(text_a, text_b, eps=0.01):
+    """
+    Detects clustered telemetry/financial readings within relative tolerance `eps`
+    (e.g., 100.1 C vs 100.2 C) when both texts share matching non-numeric context tokens.
+    """
+    if eps <= 0.0:
+        return False
+    na = [float(x) for x in re.findall(r"(?<!\w)[+-]?\d+(?:\.\d+)?", text_a)]
+    nb = [float(x) for x in re.findall(r"(?<!\w)[+-]?\d+(?:\.\d+)?", text_b)]
+    if not na or len(na) != len(nb):
+        return False
+    wa = set(re.findall(r"[a-zA-Z]{2,}", text_a.lower()))
+    wb = set(re.findall(r"[a-zA-Z]{2,}", text_b.lower()))
+    if wa and wb and (len(wa & wb) / len(wa | wb)) < 0.50:
+        return False
+    for va, vb in zip(na, nb):
+        denom = max(abs(va), abs(vb), 1e-12)
+        if (abs(va - vb) / denom) > eps:
+            return False
+    return True
+
+def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15, eq_threshold=0.80, numeric_eps=0.01):
     """
     Groups same-stance sources by shared parent_org, >=70% Jaccard overlap,
-    >=15% compression pattern similarity, or >=80% alpha-normalized equation similarity
-    (for unverified/non-primary preprints e <= 0.5) into single anti-dilution clusters.
+    >=15% compression pattern similarity, numeric proximity within `numeric_eps`,
+    or >=80% alpha-normalized equation similarity (for e <= 0.5 preprints).
     """
     sources = sorted(
         sources,
@@ -173,6 +194,9 @@ def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15, eq_thr
                 assigned = f"{stance}_cluster_{idx}"
                 break
             if compression_sim(src["text"], rep["text"]) >= ncd_threshold:
+                assigned = f"{stance}_cluster_{idx}"
+                break
+            if numeric_proximity_sim(src["text"], rep["text"], eps=numeric_eps):
                 assigned = f"{stance}_cluster_{idx}"
                 break
             if src_e <= 0.5 and _clean_prob(rep["e"]) <= 0.5:
@@ -235,7 +259,7 @@ def verify_clerk_output(response_text, allowed_docs):
     if hallucinated_nums:
         return False, f"Unverified numbers detected: {hallucinated_nums}"
 
-    src_syllables = {}
+    src_syllables = dict()
     for w in re.findall(r"[a-zA-Z]{5,}", allowed_corpus):
         fp = _syllable_fingerprint(w)
         if fp:
@@ -297,10 +321,12 @@ def audit_claim_local(
     stored_polarity="aff",
     auto_bond=True,
     dual_search_verified=True,
+    tau=365.0,
+    require_primary=False,
 ):
     """
     Full 4-layer local audit:
-    Stance-Isolated Cluster (Jaccard + NCD + Equation) -> Grounded Defeat Pruning & Track-Record Weighting ->
+    Stance-Isolated Cluster (Jaccard + NCD + Numeric Epsilon + Equation) -> Grounded Defeat Pruning & Track-Record Weighting ->
     Hearsay & Morphological Quarantine -> Dual-Pass -> Math Gate -> Clerk.
     """
     clustered = auto_cluster_sources(sources)
@@ -346,7 +372,7 @@ def audit_claim_local(
         mem = fact_cell.immune_check(topic, stored_polarity=stored_polarity, is_settled=is_settled)
         bonded_recalled = mem["bonded_molecules_recalled"]
         defeated_hashes.update(
-            h for h in mem.get("aff_map", {}) if h in defeated_hashes
+            h for h in mem.get("aff_map", dict()) if h in defeated_hashes
         )
         for h, pair in mem["aff_map"].items():
             if h not in defeated_hashes:
@@ -384,10 +410,12 @@ def audit_claim_local(
         aff,
         ref,
         t_age=t_age,
+        tau=tau,
         is_settled=is_settled,
         pass_p=pass_p,
         pass_q=pass_q,
         dual_search_verified=dual_search_verified,
+        require_primary=require_primary,
     )
     verdict["unique_aff_sources"] = len(aff_map)
     verdict["unique_ref_sources"] = len(ref_map)
