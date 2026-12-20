@@ -105,13 +105,18 @@ Plain-English question against local documents or URLs:
 python3 auto_runner.py "Did the bill pass with 218 signatures?" --docs ./primary --topic house_rules
 ```
 
+Sovereign primary-receipt crawler (ingests `.gov` / court / SEC RSS & sitemaps directly into `LivingFactCell`):
+
+```bash
+python3 primary_crawler.py --feed federal_register --topic federal_policy
+
 Local browser UI:
 
 ```bash
 python3 web_ui.py --port 8080
 ```
 
-Full adversarial & determinism suite (currently 46 gates):
+Full adversarial & determinism suite (currently 47 gates):
 
 ```bash
 python3 test_all.py
@@ -158,7 +163,8 @@ python3 cross_check.py
 - `web_ui.py` — Zero-dependency local HTTP UI for interactive audits.
 - `benchmark_eval.py` — 500-case internal multi-domain adversarial evaluation.
 - `public_corpus_eval.py` — Multi-corpus harness for SciFact, FEVER, TruthfulQA, SycophancyEval, and LegalBench procedural/statutory checks with optional counterexample export for self-hardening.
-- `test_all.py` — Complete regression, adversarial, and red-team hardening suite (`B1–B46`, currently 46 gates) exercised in CI on Python 3.10 / 3.12 / 3.14.
+- `primary_crawler.py` — Zero-dependency RSS/Atom/Sitemap primary-receipt crawler that enforces `e >= 0.5` provenance filtering before fetch and indexes SHA-256 deduplicated records directly into `LivingFactCell`.
+- `test_all.py` — Complete regression, adversarial, and red-team hardening suite (`B1–B47`, currently 47 gates) exercised in CI on Python 3.10 / 3.12 / 3.14.
 
 ### License
 
