@@ -1,6 +1,7 @@
 from collections import Counter
 import json
 import re
+import unicodedata
 import urllib.request
 import zlib
 from cross_check import cross_check_v2, _clean_prob
@@ -29,26 +30,49 @@ _MATH_FUNCS = {
     "prod", "lim", "sup", "inf", "max", "min", "det", "tr", "div", "grad",
 }
 
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\ufeff]")
+
+
+def _normalize_text(text: str) -> str:
+    """NFKC + strip zero-width / control characters. Applied before regex and syllable checks."""
+    if not text:
+        return ""
+    text = unicodedata.normalize("NFKC", text)
+    return _ZERO_WIDTH_RE.sub("", text)
+
+
 def cap_quoted_hearsay_weight(quote, base_e):
     """Prevents .gov/wire documents from laundering quoted rumors/anonymous allegations at e > 0.0."""
     if _HEARSAY_MARKERS.search(quote):
         return 0.0
     return _clean_prob(base_e)
 
+
 def has_stance_polarity_conflict(claim, quote, tagged_stance):
-    """Quarantines quotes with negation/breach reversal mismatch or operative concession-clause reversal."""
-    if tagged_stance != "aff":
+    """Quarantines quotes with negation/breach reversal mismatch or operative concession-clause reversal.
+    Now runs symmetrically on both 'aff' and 'ref'."""
+    if tagged_stance not in ("aff", "ref"):
         return False
+
     c_negs = set(re.findall(r"\w+", claim.lower())) & _NEG_REVERSAL_TOKENS
     q_negs = set(re.findall(r"\w+", quote.lower())) & _NEG_REVERSAL_TOKENS
-    if bool(c_negs) != bool(q_negs):
+
+    # For 'aff': claim and quote should have matching polarity.
+    # For 'ref': a true refutation should *disagree* with the claim polarity.
+    polarity_mismatch = bool(c_negs) != bool(q_negs)
+    if tagged_stance == "aff" and polarity_mismatch:
         return True
+    if tagged_stance == "ref" and not polarity_mismatch:
+        # Tagged as ref but quote does not actually reverse the claim
+        return True
+
     if _CONCESSION_PIVOTS.search(quote) and not c_negs:
         parts = _CONCESSION_PIVOTS.split(quote, maxsplit=1)
         operative_tail = parts[-1] if len(parts) > 1 else quote
         if set(re.findall(r"\w+", operative_tail.lower())) & _NEG_REVERSAL_TOKENS:
             return True
     return False
+
 
 def _syllable_fingerprint(word):
     """Returns (consonant_skeleton, hand_clap_syllable_count) for words >= 5 chars."""
@@ -63,6 +87,7 @@ def _syllable_fingerprint(word):
     if w.endswith("e") and not w.endswith(("le", "ee", "ie", "oe", "ue")) and count > 1:
         count -= 1
     return skeleton, max(1, count)
+
 
 def _extract_math_bag(text):
     """
@@ -102,6 +127,7 @@ def _extract_math_bag(text):
         return None
     return Counter(norm)
 
+
 def equation_sim(text_a, text_b):
     """Computes multiset overlap over alpha-normalized mathematical expressions."""
     bag_a = _extract_math_bag(text_a)
@@ -112,6 +138,7 @@ def equation_sim(text_a, text_b):
     union = sum((bag_a | bag_b).values())
     return inter / max(1, union)
 
+
 def jaccard_sim(text_a, text_b):
     """Word-level Jaccard similarity for exact/near-exact PR-script detection."""
     wa = set(re.findall(r"\w+", text_a.lower()))
@@ -120,20 +147,23 @@ def jaccard_sim(text_a, text_b):
         return 0.0
     return len(wa & wb) / len(wa | wb)
 
+
 def compression_sim(text_a, text_b):
     """
     Pure-Python Normalized Compression Similarity (1 - NCD) via zlib.
     Catches synonym-spun narratives that evade word-level Jaccard overlap.
+    Floor lowered to 45 bytes so short syndicated headlines still cluster.
     """
     ba = " ".join(text_a.lower().split()).encode("utf-8")
     bb = " ".join(text_b.lower().split()).encode("utf-8")
-    if len(ba) < 120 or len(bb) < 120:
+    if len(ba) < 45 or len(bb) < 45:
         return 0.0
     za = len(zlib.compress(ba, level=9))
     zb = len(zlib.compress(bb, level=9))
     zab = len(zlib.compress(ba + b" " + bb, level=9))
     ncd = (zab - min(za, zb)) / max(1, max(za, zb))
     return max(0.0, min(1.0, 1.0 - ncd))
+
 
 def numeric_proximity_sim(text_a, text_b, eps=0.01):
     """
@@ -155,6 +185,7 @@ def numeric_proximity_sim(text_a, text_b, eps=0.01):
         if (abs(va - vb) / denom) > eps:
             return False
     return True
+
 
 def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15, eq_threshold=0.80, numeric_eps=0.01):
     """
@@ -218,14 +249,31 @@ def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15, eq_thr
         ))
     return tagged
 
+
 def _extract_numbers(text):
     """
     Extracts signed numbers and optional following magnitude words.
-    Uses (?<!\w)[+-]?\d+ so leading '+' or '-' signs after spaces are preserved.
+    Normalizes accounting parentheses and M/B/T shorthand before extraction.
     """
+    text = _normalize_text(text)
+
+    # Accounting parentheses: ($12.5 million) or (5%) -> -12.5 million / -5%
+    text = re.sub(
+        r"\(\s*(\$?\d+(?:\.\d+)?(?:\s*(?:million|billion|trillion|thousand|percent|%))?)\s*\)",
+        r"-\1",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    # Magnitude shorthand: 500M, 1.2B, 3T (case-insensitive, optional $)
+    text = re.sub(r"(\$?\d+(?:\.\d+)?)[Mm]\b", r"\1 million", text)
+    text = re.sub(r"(\$?\d+(?:\.\d+)?)[Bb]\b", r"\1 billion", text)
+    text = re.sub(r"(\$?\d+(?:\.\d+)?)[Tt]\b", r"\1 trillion", text)
+
     no_commas = re.sub(r"(?<=\d),(?=\d)", "", text)
     pattern = r"(?<!\w)[+-]?\d+(?:\.\d+)?(?:\s*(?:million|billion|trillion|thousand|percent|%))?"
     return set(re.findall(pattern, no_commas, re.IGNORECASE))
+
 
 def verify_clerk_output(response_text, allowed_docs):
     """
@@ -234,9 +282,13 @@ def verify_clerk_output(response_text, allowed_docs):
     2. Enforces sentence-level [DOC_X] citation coverage.
     3. Rejects any numeric figure (including sign and unit) not found verbatim in retrieved docs.
     4. Rejects consonant-skeleton + hand-clap syllable word swaps (e.g. indicted vs indicated).
+    Applies NFKC + zero-width stripping before checks.
     """
     if not response_text or not response_text.strip():
         return False, "Empty clerk response"
+
+    response_text = _normalize_text(response_text)
+    allowed_docs = [{"id": d["id"], "text": _normalize_text(d["text"])} for d in allowed_docs]
 
     cited = set(re.findall(r"\[(DOC_\d+)\]", response_text))
     valid_ids = {d["id"] for d in allowed_docs}
@@ -271,6 +323,7 @@ def verify_clerk_output(response_text, allowed_docs):
 
     return True, "VERIFIED"
 
+
 def _parse_belief_json(raw_text):
     """Safely extracts a (p_false, p_true, p_uncertain) tuple from local LLM output."""
     try:
@@ -284,6 +337,7 @@ def _parse_belief_json(raw_text):
         return (pf, pt, pu)
     except Exception:
         return (0.0, 0.0, 1.0)
+
 
 def call_local_llm(prompt, model="llama3.1", endpoint="http://localhost:11434/api/generate", json_mode=False):
     """Calls a local Ollama instance using Python's built-in urllib (zero pip installs).
@@ -309,6 +363,7 @@ def call_local_llm(prompt, model="llama3.1", endpoint="http://localhost:11434/ap
         if json_mode:
             return '{"p_false": 0.0, "p_true": 0.0, "p_uncertain": 1.0}'
         return "UNPROVEN: local model unavailable."
+
 
 def audit_claim_local(
     claim,
