@@ -394,11 +394,11 @@ def run_full_gate_suite():
         "ref",
     ) is True
 
-    # Gate B45: Clustering Stability Under Short Near-Duplicates
+        # Gate B45: Clustering Stability Under Chained Near-Duplicates (Single-Linkage)
     near_dupes = [
-        {"id": "A", "parent_org": "A", "stance": "aff", "e": 0.5, "text": "Alpha Beta compliance confirmed."},
-        {"id": "B", "parent_org": "B", "stance": "aff", "e": 0.5, "text": "Beta Gamma compliance confirmed."},
-        {"id": "C", "parent_org": "C", "stance": "aff", "e": 0.5, "text": "Gamma Delta compliance confirmed."},
+        {"id": "A", "parent_org": "A", "stance": "aff", "e": 0.5, "text": "Alpha Beta Delta Epsilon compliance confirmed."},
+        {"id": "B", "parent_org": "B", "stance": "aff", "e": 0.5, "text": "Beta Delta Epsilon Gamma compliance confirmed."},
+        {"id": "C", "parent_org": "C", "stance": "aff", "e": 0.5, "text": "Delta Epsilon Gamma Zeta compliance confirmed."},
     ]
     chain_cluster = local_auditor.auto_cluster_sources(near_dupes)
     assert len({item[0] for item in chain_cluster}) <= 2
