@@ -44,7 +44,7 @@ def resolve_defeated_hashes(records):
     Multi-hop grounded defeat closure (Dung-style grounded semantics).
     - Only e == 1.0 primary receipts can launch defeats; any record (e <= 1.0) can be defeated.
     - Self-attacks are ignored.
-    - Iteratively accepts unattacked records and removes everything they defeat.
+    - Iteratively accepts unattacked records and removes everything they defeat (including external stored hashes).
     - Cycles (mutual defeat) -> both pruned.
     - Chain C defeats B defeats A -> only B is pruned (A is reinstated).
     Strictly sanitizes 'defeats' to strings only (prevents TypeError on malformed JSON).
@@ -52,14 +52,21 @@ def resolve_defeated_hashes(records):
     if not records:
         return set()
 
-    all_hashes = {r["source_hash"] for r in records}
-    attacks = {}
+    all_hashes = set()
+    attacks = dict()
+    external_defeats = set()
     for r in records:
-        h = r["source_hash"]
+        if not isinstance(r, dict):
+            continue
+        h = r.get("source_hash")
+        if not isinstance(h, str) or not h:
+            continue
+        all_hashes.add(h)
         if _clean_prob(r.get("e", 0.0)) == 1.0:
-            raw_defeats = r.get("defeats", [])
-            # Strict string sanitization — drops None, int, dict, list, etc.
-            clean_defeats = {str(d) for d in raw_defeats if isinstance(d, str) and d != h and d in all_hashes}
+            raw_defeats = r.get("defeats")
+            if not isinstance(raw_defeats, (list, tuple, set)):
+                raw_defeats = list()
+            clean_defeats = {d for d in raw_defeats if isinstance(d, str) and d and d != h}
             attacks[h] = clean_defeats
         else:
             attacks[h] = set()
@@ -78,13 +85,17 @@ def resolve_defeated_hashes(records):
         accepted.update(unattacked)
         defeated_now = set()
         for ah in unattacked:
-            defeated_now.update(attacks.get(ah, set()))
+            for target in attacks.get(ah, set()):
+                if target in all_hashes:
+                    defeated_now.add(target)
+                else:
+                    external_defeats.add(target)
         to_remove = unattacked | defeated_now
         if to_remove & remaining:
             remaining -= to_remove
             changed = True
 
-    return all_hashes - accepted
+    return (all_hashes - accepted) | external_defeats
 
 
 class LivingFactCell:
@@ -96,6 +107,7 @@ class LivingFactCell:
     - Tracks per-receipt side ('aff' | 'ref') so stored anchors invert cleanly.
     - Penalizes defeated secondary claims permanently without statutory/judicial false positives.
     """
+
 
     def __init__(self, db_path="living_facts.db"):
         self.conn = sqlite3.connect(db_path)
