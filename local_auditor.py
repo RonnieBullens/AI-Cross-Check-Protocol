@@ -266,26 +266,35 @@ def _extract_numbers(text):
     return set(re.findall(pattern, no_commas, re.IGNORECASE))
 
 
-import unicodedata
-
-
 def _strip_invisible_and_nfkc(text):
     """Strips zero-width/control spoof characters and normalizes NFKC forms."""
     cleaned = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]", "", text)
     return unicodedata.normalize("NFKC", cleaned)
 
 
+import unicodedata
+
+_INVISIBLE_SPOOF_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
+
+def _strip_invisible_and_nfkc(text):
+    """Strips zero-width/control spoof characters and normalizes NFKC forms."""
+    cleaned = _INVISIBLE_SPOOF_RE.sub("", text)
+    return unicodedata.normalize("NFKC", cleaned)
+    
+
 def verify_clerk_output(response_text, allowed_docs):
     """
-    Blocks internal training-data hallucinations:
-    1. Rejects unknown [DOC_X] citations.
-    2. Enforces sentence-level [DOC_X] citation coverage.
-    3. Rejects zero-width / non-ASCII homoglyph spoofing.
-    4. Rejects any numeric figure (including sign and unit) not found verbatim in retrieved docs.
-    5. Rejects consonant-skeleton + hand-clap syllable word swaps (e.g. indicted vs indicated).
+    Blocks internal training-data hallucinations and adversarial text spoofing:
+    1. Rejects zero-width / bidirectional control spoofing and Cyrillic/Greek homoglyphs.
+    2. Rejects unknown [DOC_X] citations and enforces sentence-level [DOC_X] coverage.
+    3. Rejects any numeric figure (including sign and unit) not found verbatim in retrieved docs.
+    4. Rejects consonant-skeleton + hand-clap syllable word swaps (e.g. indicted vs indicated).
     """
     if not response_text or not response_text.strip():
         return False, "Empty clerk response"
+
+    if _INVISIBLE_SPOOF_RE.search(response_text):
+        return False, "Zero-width or bidirectional control spoof character detected"
 
     norm_resp = _strip_invisible_and_nfkc(response_text)
     if re.search(r"[\u0400-\u04ff\u0370-\u03ff]", norm_resp):
