@@ -12,7 +12,8 @@ When multiple outlets under common ownership or with high textual overlap repeat
    Before scoring, the system (or the system prompt) must run a symmetric search pair: one query steelmanning the affirmative hypothesis and one steelmanning the refutation hypothesis. Both are logged. If dual search cannot be verified, the verdict is forced to `UNPROVEN`.
 
 2. **Stance-Isolated Anti-Dilution Clustering (`max(e_eff)`)**  
-   Sources that share canonical ownership, ≥70% word-level Jaccard overlap, ≥15% zlib Normalized Compression Similarity (1 − NCD), or high equation overlap are clustered within each stance (affirmative / refutation). Each cluster contributes only its highest effective evidence score.
+   Sources sharing canonical ownership, ≥70% word-level Jaccard overlap, ≥15% zlib compression similarity (`1 − NCD`), numeric-epsilon proximity (`±1%`), or high equation overlap are grouped within each stance (`aff` / `ref`). Each cluster contributes only its highest effective evidence score.
+
 
 3. **Primary Receipt Priority and Multi-Hop Defeat Closure**  
    Primary records and machine-checked proofs receive `e = 1.0`. Sworn statements, wire services, and unreplicated preprints receive `e = 0.5`. Blogs, rumors, and quoted social-media claims receive `e = 0.0`. Primary records (`e = 1.0`) can defeat other records via fixed-point grounded closure (`D* = lfp(D)`) before evidence is summed.
@@ -24,7 +25,8 @@ When multiple outlets under common ownership or with high textual overlap repeat
    Evidence is evaluated under both affirmative (`P`) and refutation (`Q`) framings and compared to the primary-evidence vector `E = (b_F, b_T, u)`. If maximum JSD exceeds 0.10 and neither primary-dominance condition (`Φ_T` or `Φ_F`) holds, the verdict **must** be `UNPROVEN`.
 
 6. **Substring-Locked Passage Retrieval**  
-   Users supply a folder of documents, URLs, or enable auto-search. A pure-Python Okapi BM25 sliding-window retriever extracts candidate passages. Any quote produced by an LLM is discarded unless it appears verbatim (after normalization) inside the retrieved source.
+   Users provide local documents, URLs, or auto-search queries, and a pure-Python Okapi BM25 retriever extracts candidate passages. NFKC normalization, zero-width and homoglyph blocking, accounting-parentheses normalization (`($500M)` to `-$500 million`), and a verbatim substring lock discard any unverified quote or altered figure before output.
+
 
 7. **Symmetric Judge-and-Jury Aggregation**  
    Individual claims receive one of: `TRUE`, `FALSE`, `PARTIAL`, `CONTESTED`, or `UNPROVEN` (subject to the JSD invariant). Multi-claim debates require equal numbers of claims on each side and weight them by declared real-world impact (1.0–5.0).
@@ -109,7 +111,7 @@ Local browser UI:
 python3 web_ui.py --port 8080
 ```
 
-Full adversarial & determinism suite (currently 38 gates):
+Full adversarial & determinism suite (currently 46 gates):
 
 ```bash
 python3 test_all.py
@@ -149,14 +151,14 @@ python3 cross_check.py
 ### Files Included
 
 - `SYSTEM_PROMPT.md` — Execution contract that encodes the seven rules for use with frontier models in chat or agent contexts.
-- `cross_check.py` — Pure-Python verification engine (`cross_check_v2` + `judge_verdict`) and the core 6-gate suite.
-- `living_cell.py` — Persistent SQLite verification graph (`LivingFactCell`) with topic indexing, primary bonding, multi-hop defeat closure, and SHA-256 deduplication.
-- `local_auditor.py` — Local LLM wrapper (Ollama / OpenAI-compatible) that applies stance-isolated clustering, dual-pass scoring, and sentence-level hallucination checks.
+- `cross_check.py` — Pure-Python verification engine (`cross_check_v2` + `judge_verdict`), configurable decay (`tau`), opt-in `require_primary` swarm lock, and the core 6-gate suite.
+- `living_cell.py` — Persistent SQLite verification graph (`LivingFactCell`) with topic indexing, primary bonding, multi-hop defeat closure with malformed-JSON sanitization, and SHA-256 deduplication.
+- `local_auditor.py` — Local LLM wrapper (Ollama / OpenAI-compatible) enforcing stance-isolated clustering (Jaccard, `zlib NCD`, numeric-epsilon, equation), symmetric polarity checks, zero-width/homoglyph blocking, accounting-parentheses normalization, and sentence-level citation locks.
 - `auto_runner.py` — End-to-end CLI with pure-Python BM25 retrieval, PDF/HTML cleaning, provenance inference, optional commercial search, and verbatim quote locking.
 - `web_ui.py` — Zero-dependency local HTTP UI for interactive audits.
 - `benchmark_eval.py` — 500-case internal multi-domain adversarial evaluation.
-- `public_corpus_eval.py` — Multi-corpus harness for SciFact, FEVER, TruthfulQA, and SycophancyEval with optional counterexample export for self-hardening.
-- `test_all.py` — Complete regression, adversarial, and end-to-end suite (currently 38 gates) exercised in CI on Python 3.10 / 3.12 / 3.14.
+- `public_corpus_eval.py` — Multi-corpus harness for SciFact, FEVER, TruthfulQA, SycophancyEval, and LegalBench procedural/statutory checks with optional counterexample export for self-hardening.
+- `test_all.py` — Complete regression, adversarial, and red-team hardening suite (`B1–B46`, currently 46 gates) exercised in CI on Python 3.10 / 3.12 / 3.14.
 
 ### License
 
