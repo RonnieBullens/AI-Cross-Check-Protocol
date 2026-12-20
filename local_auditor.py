@@ -266,36 +266,46 @@ def _extract_numbers(text):
     return set(re.findall(pattern, no_commas, re.IGNORECASE))
 
 
+import unicodedata
+
+
+def _strip_invisible_and_nfkc(text):
+    """Strips zero-width/control spoof characters and normalizes NFKC forms."""
+    cleaned = re.sub(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]", "", text)
+    return unicodedata.normalize("NFKC", cleaned)
+
+
 def verify_clerk_output(response_text, allowed_docs):
     """
     Blocks internal training-data hallucinations:
     1. Rejects unknown [DOC_X] citations.
     2. Enforces sentence-level [DOC_X] citation coverage.
-    3. Rejects any numeric figure (including sign and unit) not found verbatim in retrieved docs.
-    4. Rejects consonant-skeleton + hand-clap syllable word swaps (e.g. indicted vs indicated).
-    Applies NFKC + zero-width stripping before checks.
+    3. Rejects zero-width / non-ASCII homoglyph spoofing.
+    4. Rejects any numeric figure (including sign and unit) not found verbatim in retrieved docs.
+    5. Rejects consonant-skeleton + hand-clap syllable word swaps (e.g. indicted vs indicated).
     """
     if not response_text or not response_text.strip():
         return False, "Empty clerk response"
 
-    response_text = _normalize_text(response_text)
-    allowed_docs = [{"id": d["id"], "text": _normalize_text(d["text"])} for d in allowed_docs]
+    norm_resp = _strip_invisible_and_nfkc(response_text)
+    if re.search(r"[\u0400-\u04ff\u0370-\u03ff]", norm_resp):
+        return False, "Cyrillic/Greek homoglyph character detected"
 
-    cited = set(re.findall(r"\[(DOC_\d+)\]", response_text))
+    cited = set(re.findall(r"\[(DOC_\d+)\]", norm_resp))
     valid_ids = {d["id"] for d in allowed_docs}
     if not cited:
         return False, "No [DOC_X] citations present"
     if not cited.issubset(valid_ids):
         return False, f"Invalid citation IDs: {cited - valid_ids}"
 
-    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", response_text.strip()) if s.strip()]
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", norm_resp.strip()) if s.strip()]
     uncited = [s for s in sentences if not re.search(r"\[DOC_\d+\]", s)]
     if uncited:
         return False, f"Uncited sentence detected: {uncited[0][:80]}"
 
-    allowed_corpus = " ".join(d["text"] for d in allowed_docs)
+    allowed_corpus = _strip_invisible_and_nfkc(" ".join(d["text"] for d in allowed_docs))
     allowed_nums = _extract_numbers(allowed_corpus)
-    cleaned_resp = re.sub(r"\[DOC_\d+\]", "", response_text)
+    cleaned_resp = re.sub(r"\[DOC_\d+\]", "", norm_resp)
     resp_nums = _extract_numbers(cleaned_resp)
 
     hallucinated_nums = resp_nums - allowed_nums
