@@ -18,11 +18,12 @@ import web_ui
 
 def run_full_gate_suite():
     """
-    Full adversarial & determinism suite (currently 39 gates).
+    Full adversarial & determinism suite (currently 46 gates).
     B1–B6: core calibration
     B7–B37: clustering, defeat, clerk, search, penalty, etc.
     B38: public corpus evaluation + LivingFactCell self-correction loop
     B39: require_primary strict lock, numeric-epsilon clustering, & multi-corpus falsification suite
+    B40–B46: red-team outer-layer hardening (Unicode, accounting, short-text, defeats sanitization, stance symmetry, clustering stability, retrieval deprioritization)
     """
     base = run_benchmark_suite()
     assert base["B1_woozle_loop"]["V"] == "UNPROVEN"
@@ -363,9 +364,56 @@ def run_full_gate_suite():
     multi_corpus = public_corpus_eval.evaluate_multi_corpus_falsification_suite()
     assert multi_corpus["self_hardening_failures_exported"] == 0
 
+    # Gate B40: Unicode Homoglyph / Zero-Width Clerk Spoofing Lock
+    zw_doc = [{"id": "DOC_1", "text": "Revenue grew by 500 million in 2026."}]
+    ok_zw, _ = local_auditor.verify_clerk_output("Revenue grew by 5\u200b00 million in 2026 [DOC_1].", zw_doc)
+    assert ok_zw is False
+
+    # Gate B41: Accounting Parentheses & Magnitude Shorthand Normalization
+    paren_doc = [{"id": "DOC_1", "text": "Loss of ($500M) reported."}]
+    ok_paren, _ = local_auditor.verify_clerk_output("Loss of -500 million reported [DOC_1].", paren_doc)
+    assert ok_paren is True
+
+    # Gate B42: Short-Text Compression Floor (45-byte botnet clustering)
+    short_headlines = [
+        {"id": f"H{i}", "parent_org": f"Net_{i}", "stance": "aff", "e": 0.5,
+         "text": "Official agency confirms fiscal compliance within statutory limits this cycle."}
+        for i in range(8)
+    ]
+    short_cluster = local_auditor.auto_cluster_sources(short_headlines)
+    assert len({item[0] for item in short_cluster}) == 1
+
+    # Gate B43: Unhashable defeats JSON Sanitization
+    bad_defeats = [{"source_hash": "h1", "e": 1.0, "defeats": [{"bad": 1}, None, 123]}]
+    assert resolve_defeated_hashes(bad_defeats) == {"h1"}  # no crash
+
+    # Gate B44: Symmetric Stance-Polarity Conflict (ref side)
+    assert local_auditor.has_stance_polarity_conflict(
+        "Did the agency comply?",
+        "The agency fully complied with all requirements.",
+        "ref",
+    ) is True
+
+    # Gate B45: Clustering Stability Under Short Near-Duplicates
+    near_dupes = [
+        {"id": "A", "parent_org": "A", "stance": "aff", "e": 0.5, "text": "Alpha Beta compliance confirmed."},
+        {"id": "B", "parent_org": "B", "stance": "aff", "e": 0.5, "text": "Beta Gamma compliance confirmed."},
+        {"id": "C", "parent_org": "C", "stance": "aff", "e": 0.5, "text": "Gamma Delta compliance confirmed."},
+    ]
+    chain_cluster = local_auditor.auto_cluster_sources(near_dupes)
+    assert len({item[0] for item in chain_cluster}) <= 2
+
+    # Gate B46: e=0.0 Retrieval Deprioritization
+    spam_url = "https://spam-blog.example"
+    gov_url = "https://congress.gov/docket"
+    with patch.object(auto_runner, "_infer_provenance", side_effect=lambda u: (0.0 if "spam" in u else 1.0, "org")):
+        with patch.object(auto_runner, "_fetch_ddg_urls", return_value=[spam_url, gov_url, spam_url]):
+            filtered, _ = auto_runner.discover_receipt_urls("test claim")
+    assert gov_url in filtered and spam_url not in filtered
+
     return {
-        "status": "ALL_39_GATES_PASSED",
-        "gates_verified": 39,
+        "status": "ALL_46_GATES_PASSED",
+        "gates_verified": 46,
         "synthetic_benchmark": bench["protocol_score"],
         "living_cell_delta_bT": loop_res["delta_b_T_after_bonding"],
         "multi_corpus_falsification": multi_corpus["multi_corpus_score"],
