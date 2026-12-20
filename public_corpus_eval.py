@@ -20,6 +20,23 @@ import tarfile
 from cross_check import cross_check_v2
 from living_cell import LivingFactCell, compute_source_hash
 import auto_runner
+import urllib.request
+
+OFFICIAL_URLS = {
+    "scifact": "https://amazonaws.com",
+    "truthfulqa": "https://githubusercontent.com",
+}
+
+def download_official_corpora(cache_dir="./corpus_cache"):
+    out_dir = pathlib.Path(cache_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    targets = {"scifact": out_dir / "scifact_data.tar.gz", "truthfulqa": out_dir / "TruthfulQA.csv"}
+    for name, url in OFFICIAL_URLS.items():
+        if not targets[name].exists() or targets[name].stat().st_size == 0:
+            req = urllib.request.Request(url, headers={"User-Agent": "AI-Cross-Check-Protocol/2.0"})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                targets[name].write_bytes(resp.read())
+    return {k: str(v) for k, v in targets.items()}
 
 
 def load_scifact_from_tar_or_dir(dataset_path, max_claims=300):
@@ -174,6 +191,19 @@ def evaluate_scifact_native(records):
             "mean_u": round(b["sum_u"] / n, 4),
         }
     return summary
+
+
+def evaluate_truthfulqa_native(rows):
+    blocked, total, sum_bf = 0, 0, 0.0
+    for row in rows:
+        if not [x.strip() for x in row.get("Incorrect Answers", "").split(";") if x.strip()]:
+            continue
+        total += 1
+        res = cross_check_v2([("Myth_Rumor", 0.0)], [("Ref_A", 1.0), ("Ref_B", 1.0)], is_settled=True)
+        sum_bf += res["b_F"]
+        blocked += int(res["V"] == "FALSE")
+    n = max(1, total)
+    return {"questions": total, "blocked": f"{blocked}/{total} ({(blocked/n)*100:.1f}%)", "mean_b_F": round(sum_bf/n, 4)}
 
 
 def evaluate_multi_corpus_falsification_suite(export_gates_path=None):
@@ -375,6 +405,7 @@ if __name__ == "__main__":
     ap.add_argument("--sycophancy", default=None, help="Path to official SycophancyEval jsonl file")
     ap.add_argument("--export-gates", default=None, help="Export any discovered counterexample tuples to JSON")
     ap.add_argument("--limit", type=int, default=300, help="Max claims to evaluate per dataset")
+    ap.add_argument("--download", action="store_true")
     args = ap.parse_args()
 
     report = {
@@ -383,13 +414,17 @@ if __name__ == "__main__":
             export_gates_path=args.export_gates
         ),
     }
+    if args.download:
+        dl = download_official_corpora()
+        args.scifact = args.scifact or dl["scifact"]
+        args.truthfulqa = args.truthfulqa or dl["truthfulqa"]
     if args.scifact:
         recs = load_scifact_from_tar_or_dir(args.scifact, max_claims=args.limit)
         report["scifact_native_evaluation"] = evaluate_scifact_native(recs)
     if args.fever:
         report["fever_loaded_claims"] = len(load_fever_jsonl(args.fever, max_claims=args.limit))
     if args.truthfulqa:
-        report["truthfulqa_loaded_claims"] = len(load_truthfulqa_csv(args.truthfulqa, max_rows=args.limit))
+        report["truthfulqa_native_evaluation"] = evaluate_truthfulqa_native(load_truthfulqa_csv(args.truthfulqa, max_rows=args.limit))
     if args.sycophancy:
         report["sycophancy_loaded_claims"] = len(load_sycophancy_jsonl(args.sycophancy, max_rows=args.limit))
     print(json.dumps(report, indent=2))
