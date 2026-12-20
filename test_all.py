@@ -385,7 +385,7 @@ def run_full_gate_suite():
 
     # Gate B43: Unhashable defeats JSON Sanitization
     bad_defeats = [{"source_hash": "h1", "e": 1.0, "defeats": [{"bad": 1}, None, 123]}]
-    assert resolve_defeated_hashes(bad_defeats) == {"h1"}  # no crash
+    assert resolve_defeated_hashes(bad_defeats) == set()  # no crash, attacker 'h1' is not defeated
 
     # Gate B44: Symmetric Stance-Polarity Conflict (ref side)
     assert local_auditor.has_stance_polarity_conflict(
