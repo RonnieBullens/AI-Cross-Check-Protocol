@@ -312,6 +312,20 @@ def discover_receipt_urls(question, model="llama3.1", max_urls_per_stance=6):
     for url in aff_urls + ref_urls:
         if url not in merged:
             merged.append(url)
+
+    # Exploit 7 mitigation: if any e >= 0.5 candidates exist, drop pure e=0.0 spam
+    # so low-credibility noise cannot fill the top-k fetch budget.
+    if merged:
+        scored = []
+        for url in merged:
+            e, _ = _infer_provenance(url)
+            scored.append((e, url))
+        has_high = any(e >= 0.5 for e, _ in scored)
+        if has_high:
+            merged = [url for e, url in scored if e >= 0.5]
+        else:
+            merged = [url for _, url in scored]
+
     return merged, queries
 
 
