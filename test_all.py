@@ -419,8 +419,8 @@ def run_full_gate_suite():
       <item><link>https://rumor-blog-spam.example</link></item>
     </channel></rss>"""
 
-    def _mock_crawler_fetcher(url):
-        if url.endswith("feed.xml"):
+        def _mock_crawler_fetcher(url):
+        if "federalregister.gov" in url:
             return mock_rss, "application/xml"
         if "congress.gov" in url:
             return b"<html><body><p>Official congressional roll call confirms passage of the 2026 statutory transparency act with bipartisan primary certification.</p></body></html>", "text/html"
