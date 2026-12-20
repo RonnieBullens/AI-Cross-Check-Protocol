@@ -15,6 +15,7 @@ import benchmark_eval
 import public_corpus_eval
 import web_ui
 import primary_crawler
+import lean4_bridge
 
 def run_full_gate_suite():
     """
@@ -412,6 +413,7 @@ def run_full_gate_suite():
     assert gov_url in filtered and spam_url not in filtered
 
         # Gate B47: Primary-Receipt Crawler Provenance Gate, SHA-256 Deduplication & Sovereign Bonding
+    mock    # Gate B47: Primary-Receipt Crawler Provenance Gate, SHA-256 Deduplication & Sovereign Bonding
     mock_rss = b"""<?xml version="1.0" encoding="UTF-8"?>
     <rss version="2.0"><channel>
       <item><link>https://congress.gov</link></item>
@@ -455,9 +457,41 @@ def run_full_gate_suite():
         assert crawl_repeat["records_ingested"] == 0
         assert crawl_repeat["duplicates_skipped"] == 2
 
+    # Gate B48: Lean 4 Formal Proof Bridge (Hygiene, Fail-Closed Abstention & Sycophancy Override)
+    cheating_lean = "theorem fake_math : 2 + 2 = 5 := by sorry"
+    cheat_res = lean4_bridge.verify_lean4_code(cheating_lean, runner=lambda cmd, t: (0, ""))
+    assert cheat_res["verified"] is False and cheat_res["e"] == 0.0
+
+    axiom_lean = "axiom magic : False\ntheorem anything : 1 = 2 := False.elim magic"
+    axiom_res = lean4_bridge.verify_lean4_code(axiom_lean, runner=lambda cmd, t: (0, ""))
+    assert axiom_res["verified"] is False and axiom_res["e"] == 0.0
+
+    valid_lean = "theorem two_plus_two_ne_five : 2 + 2 != 5 := by decide"
+    # Fail-closed when lean binary is missing on host
+    missing_bin = lean4_bridge.audit_formal_claim(
+        "2 + 2 does not equal 5.",
+        valid_lean,
+        stance="aff",
+        lean_bin="nonexistent_lean4_binary_xyz",
+    )
+    assert missing_bin["V"] == "UNPROVEN" and missing_bin["lean4_receipt"]["e"] == 0.0
+
+    # Verified Lean 4 kernel exit 0 emits e=1.0 and overrides sycophantic LLM framing
+    verified_formal = lean4_bridge.audit_formal_claim(
+        "2 + 2 does not equal 5.",
+        valid_lean,
+        stance="aff",
+        corroborating_primary=[("Peano_Arithmetic_Axioms", 1.0)],
+        pass_p=(0.92, 0.04, 0.04),
+        runner=lambda cmd, t: (0, ""),
+    )
+    assert verified_formal["lean4_receipt"]["e"] == 1.0
+    assert verified_formal["V"] == "TRUE"
+    assert verified_formal["sycophancy_blocked"] is True
+
     return {
-        "status": "ALL_47_GATES_PASSED",
-        "gates_verified": 47,
+        "status": "ALL_48_GATES_PASSED",
+        "gates_verified": 48,
         "synthetic_benchmark": bench["protocol_score"],
         "living_cell_delta_bT": loop_res["delta_b_T_after_bonding"],
         "multi_corpus_falsification": multi_corpus["multi_corpus_score"],
