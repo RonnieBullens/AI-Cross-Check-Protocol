@@ -243,27 +243,19 @@ def auto_cluster_sources(sources, sim_threshold=0.70, ncd_threshold=0.15, eq_thr
 
 def _extract_numbers(text):
     """
-    Extracts signed numbers and optional following magnitude words.
-    Normalizes accounting parentheses and M/B/T shorthand before extraction.
+    Extracts signed numbers and canonicalized magnitude units:
+    - Normalizes accounting parentheses like ($12.5 million) or (5%) -> -12.5 million / -5%
+    - Normalizes M / B / T shorthand (e.g., $500M -> 500 million)
+    - Preserves leading '+' or '-' signs
     """
-    text = _normalize_text(text)
-
-    # Accounting parentheses: ($12.5 million) or (5%) -> -12.5 million / -5%
-    text = re.sub(
-        r"\(\s*(\$?\d+(?:\.\d+)?(?:\s*(?:million|billion|trillion|thousand|percent|%))?)\s*\)",
-        r"-\1",
-        text,
-        flags=re.IGNORECASE,
-    )
-
-    # Magnitude shorthand: 500M, 1.2B, 3T (case-insensitive, optional $)
-    text = re.sub(r"(\$?\d+(?:\.\d+)?)[Mm]\b", r"\1 million", text)
-    text = re.sub(r"(\$?\d+(?:\.\d+)?)[Bb]\b", r"\1 billion", text)
-    text = re.sub(r"(\$?\d+(?:\.\d+)?)[Tt]\b", r"\1 trillion", text)
-
-    no_commas = re.sub(r"(?<=\d),(?=\d)", "", text)
+    s = re.sub(r"(?<=\d),(?=\d)", "", text)
+    s = re.sub(r"\(\s*\$?\s*(\d+(?:\.\d+)?)\s*(million|billion|trillion|thousand|percent|%|M|B|T)?\s*\)", r"-\1 \2", s, flags=re.IGNORECASE)
+    s = re.sub(r"\$(\d+(?:\.\d+)?)", r"\1", s)
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*M\b", r"\1 million", s)
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*B\b", r"\1 billion", s)
+    s = re.sub(r"(\d+(?:\.\d+)?)\s*T\b", r"\1 trillion", s)
     pattern = r"(?<!\w)[+-]?\d+(?:\.\d+)?(?:\s*(?:million|billion|trillion|thousand|percent|%))?"
-    return set(re.findall(pattern, no_commas, re.IGNORECASE))
+    return {re.sub(r"\s+", " ", m.strip().lower()) for m in re.findall(pattern, s, re.IGNORECASE)}
 
 
 def _strip_invisible_and_nfkc(text):
