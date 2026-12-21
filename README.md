@@ -104,19 +104,24 @@ Plain-English question against local documents or URLs:
 ```bash
 python3 auto_runner.py "Did the bill pass with 218 signatures?" --docs ./primary --topic house_rules
 ```
+Sovereign primary-receipt crawler (ingests .gov / court / SEC RSS & sitemaps directly into LivingFactCell):
 
-Sovereign primary-receipt crawler (ingests `.gov` / court / SEC RSS & sitemaps directly into `LivingFactCell`):
+``` bash
+python3 primary_crawler.py --feed federal_register --topic federal_policy
+Use code with caution.
+Lean 4 formal proof bridge (verifies .lean theorems with sorry/axiom hygiene and emits e = 1.0 receipts):
+```
 
 ```bash
-python3 primary_crawler.py --feed federal_register --topic federal_policy
-
+python3 lean4_bridge.py --file proof.lean --claim "Theorem statement"
+```
 Local browser UI:
 
-```bash
+ ```bash
 python3 web_ui.py --port 8080
 ```
 
-Full adversarial & determinism suite (currently 47 gates):
+Full adversarial & determinism suite (currently 48 gates):
 
 ```bash
 python3 test_all.py
@@ -129,7 +134,6 @@ python3 benchmark_eval.py
 ```
 
 (Internal synthetic cases: protocol classifies all cases correctly; unguarded baseline scores 0% on the same set.)
-
 Multi-corpus public benchmark & self-hardening suite (SciFact, FEVER, TruthfulQA, SycophancyEval):
 
 ```bash
@@ -164,7 +168,8 @@ python3 cross_check.py
 - `benchmark_eval.py` — 500-case internal multi-domain adversarial evaluation.
 - `public_corpus_eval.py` — Multi-corpus harness for SciFact, FEVER, TruthfulQA, SycophancyEval, and LegalBench procedural/statutory checks with optional counterexample export for self-hardening.
 - `primary_crawler.py` — Zero-dependency RSS/Atom/Sitemap primary-receipt crawler that enforces `e >= 0.5` provenance filtering before fetch and indexes SHA-256 deduplicated records directly into `LivingFactCell`.
-- `test_all.py` — Complete regression, adversarial, and red-team hardening suite (`B1–B47`, currently 47 gates) exercised in CI on Python 3.10 / 3.12 / 3.14.
+- `lean4_bridge.py` — Zero-dependency Lean 4 formal proof bridge that blocks `sorry`/`admit`/`axiom` shortcuts, fails closed when `lean` is unavailable, and emits `e = 1.0` machine-checked receipts directly into `cross_check_v2`.
+- `test_all.py` — Complete regression, adversarial, and red-team hardening suite (`B1–B48`, currently 48 gates) exercised in CI on Python 3.10 / 3.12 / 3.14.
 
 ### License
 
