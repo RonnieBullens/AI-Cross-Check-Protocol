@@ -486,7 +486,7 @@ def run_full_gate_suite():
     assert verified_formal["V"] == "TRUE"
     assert verified_formal["sycophancy_blocked"] is True
 
-    # Gate B49: Adaptive Compiler-Guided Lean 4 Repair, Signature Lock & Partial-Function Block
+        # Gate B49: Adaptive Compiler-Guided Lean 4 Repair, Signature Lock & Partial-Function Block
     partial_lean = "partial def loop (n : Nat) : False := loop (n + 1)\ntheorem bad : False := loop 0"
     assert lean4_bridge.verify_lean4_code(partial_lean, runner=lambda cmd, t: (0, ""))["e"] == 0.0
 
@@ -523,10 +523,17 @@ def run_full_gate_suite():
     assert repaired_res["repair_attempts"] == 2
     assert repaired_res["V"] == "TRUE"
 
+    # Gate B50: Self-Building Zero-Leakage 1,000-Case Blind Hallucination Gauntlet
+    gauntlet_res = blind_hallucination_gauntlet.run_blind_gauntlet(seed=20261220, per_class=100)
+    assert gauntlet_res["total_cases"] == 1000
+    assert gauntlet_res["protocol_score"] == "1000/1000 (100.0%)"
+    assert gauntlet_res["evolved_counterexamples_written"] == 0
+
     return {
-        "status": "ALL_49_GATES_PASSED",
-        "gates_verified": 49,
+        "status": "ALL_50_GATES_PASSED",
+        "gates_verified": 50,
         "synthetic_benchmark": bench["protocol_score"],
+        "blind_hallucination_gauntlet": gauntlet_res["protocol_score"],
         "living_cell_delta_bT": loop_res["delta_b_T_after_bonding"],
         "multi_corpus_falsification": multi_corpus["multi_corpus_score"],
     }
