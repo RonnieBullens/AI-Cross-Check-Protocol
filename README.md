@@ -121,7 +121,7 @@ Local browser UI:
 python3 web_ui.py --port 8080
 ```
 
-Full adversarial & determinism suite (currently 48 gates):
+Full adversarial & determinism suite (currently 50 gates):
 
 ```bash
 python3 test_all.py
