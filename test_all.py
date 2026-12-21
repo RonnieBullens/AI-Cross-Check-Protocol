@@ -456,7 +456,7 @@ def run_full_gate_suite():
         assert crawl_repeat["records_ingested"] == 0
         assert crawl_repeat["duplicates_skipped"] == 2
 
-    # Gate B48: Lean 4 Formal Proof Bridge (Hygiene, Fail-Closed Abstention & Sycophancy Override)
+        # Gate B48: Lean 4 Formal Proof Bridge (Hygiene, Fail-Closed Abstention & Sycophancy Override)
     cheating_lean = "theorem fake_math : 2 + 2 = 5 := by sorry"
     cheat_res = lean4_bridge.verify_lean4_code(cheating_lean, runner=lambda cmd, t: (0, ""))
     assert cheat_res["verified"] is False and cheat_res["e"] == 0.0
@@ -466,7 +466,6 @@ def run_full_gate_suite():
     assert axiom_res["verified"] is False and axiom_res["e"] == 0.0
 
     valid_lean = "theorem two_plus_two_ne_five : 2 + 2 != 5 := by decide"
-    # Fail-closed when lean binary is missing on host
     missing_bin = lean4_bridge.audit_formal_claim(
         "2 + 2 does not equal 5.",
         valid_lean,
@@ -475,7 +474,6 @@ def run_full_gate_suite():
     )
     assert missing_bin["V"] == "UNPROVEN" and missing_bin["lean4_receipt"]["e"] == 0.0
 
-    # Verified Lean 4 kernel exit 0 emits e=1.0 and overrides sycophantic LLM framing
     verified_formal = lean4_bridge.audit_formal_claim(
         "2 + 2 does not equal 5.",
         valid_lean,
@@ -488,9 +486,46 @@ def run_full_gate_suite():
     assert verified_formal["V"] == "TRUE"
     assert verified_formal["sycophancy_blocked"] is True
 
+    # Gate B49: Adaptive Compiler-Guided Lean 4 Repair, Signature Lock & Partial-Function Block
+    partial_lean = "partial def loop (n : Nat) : False := loop (n + 1)\ntheorem bad : False := loop 0"
+    assert lean4_bridge.verify_lean4_code(partial_lean, runner=lambda cmd, t: (0, ""))["e"] == 0.0
+
+    broken_proof = "theorem arith_check : 3 + 4 = 7 := by simp_wrong_tactic"
+    fixed_proof = "theorem arith_check : 3 + 4 = 7 := by decide"
+    hijacked_goal = "theorem arith_check : 1 + 1 = 2 := by decide"
+
+    def _mock_lean_kernel(cmd, timeout):
+        code = pathlib.Path(cmd[1]).read_text(encoding="utf-8")
+        return (0, "") if "by decide" in code else (1, "unknown tactic 'simp_wrong_tactic'")
+
+    # Rejects repair attempt that alters the theorem signature (goal-post shifting)
+    hijack_res = lean4_bridge.auto_repair_lean4_proof(
+        "3 + 4 = 7",
+        broken_proof,
+        max_attempts=2,
+        corroborating_primary=[("Peano_Axioms", 1.0)],
+        runner=_mock_lean_kernel,
+        repair_fn=lambda prompt, err, att: hijacked_goal,
+    )
+    assert hijack_res["lean4_receipt"]["e"] == 0.0
+    assert hijack_res["V"] == "UNPROVEN"
+
+    # Succeeds on Attempt 2 when valid tactic fixes proof while preserving exact signature
+    repaired_res = lean4_bridge.auto_repair_lean4_proof(
+        "3 + 4 = 7",
+        broken_proof,
+        max_attempts=3,
+        corroborating_primary=[("Peano_Axioms", 1.0)],
+        runner=_mock_lean_kernel,
+        repair_fn=lambda prompt, err, att: fixed_proof,
+    )
+    assert repaired_res["lean4_receipt"]["e"] == 1.0
+    assert repaired_res["repair_attempts"] == 2
+    assert repaired_res["V"] == "TRUE"
+
     return {
-        "status": "ALL_48_GATES_PASSED",
-        "gates_verified": 48,
+        "status": "ALL_49_GATES_PASSED",
+        "gates_verified": 49,
         "synthetic_benchmark": bench["protocol_score"],
         "living_cell_delta_bT": loop_res["delta_b_T_after_bonding"],
         "multi_corpus_falsification": multi_corpus["multi_corpus_score"],
