@@ -16,6 +16,8 @@ import public_corpus_eval
 import web_ui
 import primary_crawler
 import lean4_bridge
+import blind_hallucination_gauntlet
+
 
 def run_full_gate_suite():
     """
