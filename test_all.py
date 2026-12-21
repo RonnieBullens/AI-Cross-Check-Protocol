@@ -413,7 +413,6 @@ def run_full_gate_suite():
     assert gov_url in filtered and spam_url not in filtered
 
         # Gate B47: Primary-Receipt Crawler Provenance Gate, SHA-256 Deduplication & Sovereign Bonding
-    mock    # Gate B47: Primary-Receipt Crawler Provenance Gate, SHA-256 Deduplication & Sovereign Bonding
     mock_rss = b"""<?xml version="1.0" encoding="UTF-8"?>
     <rss version="2.0"><channel>
       <item><link>https://congress.gov</link></item>
