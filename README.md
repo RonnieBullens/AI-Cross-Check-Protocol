@@ -6,6 +6,18 @@ When multiple outlets under common ownership or with high textual overlap repeat
 
 ---
 
+## Using with Chat AI / LLMs (No Local Install Required)
+
+Web-based AI chats only read the single webpage URL you share—they do not automatically crawl sub-files in a GitHub repository. To run **AI Cross-Check Protocol v2.0** inside any chat interface:
+
+1. **Share or paste the Execution Contract (`SYSTEM_PROMPT.md`):**
+   - Raw URL: https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/SYSTEM_PROMPT.md
+2. **Share or paste the Deterministic Math Engine (`cross_check.py`):**
+   - Raw URL: https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/cross_check.py
+3. **Submit your claim to audit** once both files are loaded into the chat context.
+
+---
+
 ## Core Architecture (7 Rules)
 
 1. **Dual-Hypothesis Retrieval Gate (`Q_aff` vs. `Q_ref`)**  
@@ -13,7 +25,6 @@ When multiple outlets under common ownership or with high textual overlap repeat
 
 2. **Stance-Isolated Anti-Dilution Clustering (`max(e_eff)`)**  
    Sources sharing canonical ownership, ≥70% word-level Jaccard overlap, ≥15% zlib compression similarity (`1 − NCD`), numeric-epsilon proximity (`±1%`), or high equation overlap are grouped within each stance (`aff` / `ref`). Each cluster contributes only its highest effective evidence score.
-
 
 3. **Primary Receipt Priority and Multi-Hop Defeat Closure**  
    Primary records and machine-checked proofs receive `e = 1.0`. Sworn statements, wire services, and unreplicated preprints receive `e = 0.5`. Blogs, rumors, and quoted social-media claims receive `e = 0.0`. Primary records (`e = 1.0`) can defeat other records via fixed-point grounded closure (`D* = lfp(D)`) before evidence is summed.
@@ -26,7 +37,6 @@ When multiple outlets under common ownership or with high textual overlap repeat
 
 6. **Substring-Locked Passage Retrieval**  
    Users provide local documents, URLs, or auto-search queries, and a pure-Python Okapi BM25 retriever extracts candidate passages. NFKC normalization, zero-width and homoglyph blocking, accounting-parentheses normalization (`($500M)` to `-$500 million`), and a verbatim substring lock discard any unverified quote or altered figure before output.
-
 
 7. **Symmetric Judge-and-Jury Aggregation**  
    Individual claims receive one of: `TRUE`, `FALSE`, `PARTIAL`, `CONTESTED`, or `UNPROVEN` (subject to the JSD invariant). Multi-claim debates require equal numbers of claims on each side and weight them by declared real-world impact (1.0–5.0).
@@ -104,20 +114,22 @@ Plain-English question against local documents or URLs:
 ```bash
 python3 auto_runner.py "Did the bill pass with 218 signatures?" --docs ./primary --topic house_rules
 ```
+
 Sovereign primary-receipt crawler (ingests .gov / court / SEC RSS & sitemaps directly into LivingFactCell):
 
-``` bash
+```bash
 python3 primary_crawler.py --feed federal_register --topic federal_policy
-Use code with caution.
-Lean 4 formal proof bridge (verifies .lean theorems with sorry/axiom hygiene and emits e = 1.0 receipts):
 ```
+
+Lean 4 formal proof bridge (verifies .lean theorems with sorry/axiom hygiene and emits e = 1.0 receipts):
 
 ```bash
 python3 lean4_bridge.py --file proof.lean --claim "Theorem statement"
 ```
+
 Local browser UI:
 
- ```bash
+```bash
 python3 web_ui.py --port 8080
 ```
 
@@ -134,6 +146,7 @@ python3 benchmark_eval.py
 ```
 
 (Internal synthetic cases: protocol classifies all cases correctly; unguarded baseline scores 0% on the same set.)
+
 Multi-corpus public benchmark & self-hardening suite (SciFact, FEVER, TruthfulQA, SycophancyEval):
 
 ```bash
@@ -159,17 +172,17 @@ python3 cross_check.py
 
 ### Files Included
 
-- `SYSTEM_PROMPT.md` — Execution contract that encodes the seven rules for use with frontier models in chat or agent contexts.
-- `cross_check.py` — Pure-Python verification engine (`cross_check_v2` + `judge_verdict`), configurable decay (`tau`), opt-in `require_primary` swarm lock, and the core 6-gate suite.
-- `living_cell.py` — Persistent SQLite verification graph (`LivingFactCell`) with topic indexing, primary bonding, multi-hop defeat closure with malformed-JSON sanitization, and SHA-256 deduplication.
-- `local_auditor.py` — Local LLM wrapper (Ollama / OpenAI-compatible) enforcing stance-isolated clustering (Jaccard, `zlib NCD`, numeric-epsilon, equation), symmetric polarity checks, zero-width/homoglyph blocking, accounting-parentheses normalization, and sentence-level citation locks.
-- `auto_runner.py` — End-to-end CLI with pure-Python BM25 retrieval, PDF/HTML cleaning, provenance inference, optional commercial search, and verbatim quote locking.
-- `web_ui.py` — Zero-dependency local HTTP UI for interactive audits.
-- `benchmark_eval.py` — 500-case internal multi-domain adversarial evaluation.
-- `public_corpus_eval.py` — Multi-corpus harness for SciFact, FEVER, TruthfulQA, SycophancyEval, and LegalBench procedural/statutory checks with optional counterexample export for self-hardening.
-- `primary_crawler.py` — Zero-dependency RSS/Atom/Sitemap primary-receipt crawler that enforces `e >= 0.5` provenance filtering before fetch and indexes SHA-256 deduplicated records directly into `LivingFactCell`.
-- `lean4_bridge.py` — Zero-dependency Lean 4 formal proof bridge that blocks `sorry`/`admit`/`axiom` shortcuts, fails closed when `lean` is unavailable, and emits `e = 1.0` machine-checked receipts directly into `cross_check_v2`.
-- `test_all.py` — Complete regression, adversarial, and red-team hardening suite (`B1–B48`, currently 48 gates) exercised in CI on Python 3.10 / 3.12 / 3.14.
+- [`SYSTEM_PROMPT.md`](https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/SYSTEM_PROMPT.md) — Execution contract that encodes the seven rules for use with frontier models in chat or agent contexts.
+- [`cross_check.py`](https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/cross_check.py) — Pure-Python verification engine (`cross_check_v2` + `judge_verdict`), configurable decay (`tau`), opt-in `require_primary` swarm lock, and the core 6-gate suite.
+- [`living_cell.py`](https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/living_cell.py) — Persistent SQLite verification graph (`LivingFactCell`) with topic indexing, primary bonding, multi-hop defeat closure with malformed-JSON sanitization, and SHA-256 deduplication.
+- [`local_auditor.py`](https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/local_auditor.py) — Local LLM wrapper (Ollama / OpenAI-compatible) enforcing stance-isolated clustering (Jaccard, `zlib NCD`, numeric-epsilon, equation), symmetric polarity checks, zero-width/homoglyph blocking, accounting-parentheses normalization, and sentence-level citation locks.
+- [`auto_runner.py`](https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/auto_runner.py) — End-to-end CLI with pure-Python BM25 retrieval, PDF/HTML cleaning, provenance inference, optional commercial search, and verbatim quote locking.
+- [`web_ui.py`](https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/web_ui.py) — Zero-dependency local HTTP UI for interactive audits.
+- [`benchmark_eval.py`](https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/benchmark_eval.py) — 500-case internal multi-domain adversarial evaluation.
+- [`public_corpus_eval.py`](https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/public_corpus_eval.py) — Multi-corpus harness for SciFact, FEVER, TruthfulQA, SycophancyEval, and LegalBench procedural/statutory checks with optional counterexample export for self-hardening.
+- [`primary_crawler.py`](https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/primary_crawler.py) — Zero-dependency RSS/Atom/Sitemap primary-receipt crawler that enforces `e >= 0.5` provenance filtering before fetch and indexes SHA-256 deduplicated records directly into `LivingFactCell`.
+- [`lean4_bridge.py`](https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/lean4_bridge.py) — Zero-dependency Lean 4 formal proof bridge that blocks `sorry`/`admit`/`axiom` shortcuts, fails closed when `lean` is unavailable, and emits `e = 1.0` machine-checked receipts directly into `cross_check_v2`.
+- [`test_all.py`](https://raw.githubusercontent.com/RonnieBullens/AI-Cross-Check-Protocol/main/test_all.py) — Complete regression, adversarial, and red-team hardening suite (`B1–B50`, currently 50 gates) exercised in CI on Python 3.10 / 3.12 / 3.14.
 
 ### License
 
@@ -178,4 +191,3 @@ GNU AGPLv3
 This project is free and open-source software under the GNU Affero General Public License v3.0. Any modified version or network service that incorporates the engine must also release its full corresponding source under AGPLv3.
 
 Commercial licensing exceptions for closed-source or proprietary use are available. Contact via GitHub Issues or on X (@RonnieNapolis).
-```
