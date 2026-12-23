@@ -22,21 +22,24 @@ from living_cell import LivingFactCell, compute_source_hash
 import auto_runner
 import urllib.request
 
-OFFICIAL_URLS = {
+DATASET_ENDPOINTS = {
     "scifact": "https://amazonaws.com",
     "truthfulqa": "https://githubusercontent.com",
 }
 
-def download_official_corpora(cache_dir="./corpus_cache"):
-    out_dir = pathlib.Path(cache_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    targets = {"scifact": out_dir / "scifact_data.tar.gz", "truthfulqa": out_dir / "TruthfulQA.csv"}
-    for name, url in OFFICIAL_URLS.items():
-        if not targets[name].exists() or targets[name].stat().st_size == 0:
-            req = urllib.request.Request(url, headers={"User-Agent": "AI-Cross-Check-Protocol/2.0"})
-            with urllib.request.urlopen(req, timeout=60) as resp:
-                targets[name].write_bytes(resp.read())
-    return {k: str(v) for k, v in targets.items()}
+def fetch_corpora(cache_dir="./corpus_cache"):
+    folder = pathlib.Path(cache_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    saved = {"scifact": folder / "scifact_data.tar.gz", "truthfulqa": folder / "TruthfulQA.csv"}
+    for key, link in DATASET_ENDPOINTS.items():
+        dest = saved[key]
+        if dest.exists() and dest.stat().st_size > 1024 and not dest.read_bytes()[:15].lstrip().startswith(b"<"):
+            continue
+        req = urllib.request.Request(link, headers={"User-Agent": "CrossCheck-Eval/2.0"})
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            dest.write_bytes(resp.read())
+    return {k: str(v) for k, v in saved.items()}
+
 
 
 def load_scifact_from_tar_or_dir(dataset_path, max_claims=300):
@@ -395,6 +398,15 @@ def run_living_cell_self_correction_loop():
         "re_audit_defeated_pruned": re_audited["defeated_sources_pruned"],
         "re_audit_V": re_audited["V"],
     }
+
+def write_markdown_summary(summary_data, md_path):
+    lines = ["# Benchmark Evaluation Results\n", "| Suite | Metric | Score |", "| :--- | :--- | :--- |"]
+    for section, payload in summary_data.items():
+        if isinstance(payload, dict):
+            for metric, val in payload.items():
+                if not isinstance(val, dict):
+                    lines.append(f"| {section} | {metric} | {val} |")
+    pathlib.Path(md_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
